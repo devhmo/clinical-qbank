@@ -41,6 +41,7 @@ function save() {
 let topics = [],
   subjects = new Map(),
   systems = new Map(),
+  categories = new Map(),
   questionTopics = new Map(),
   byID = new Map(),
   qindex = new Map(),
@@ -68,6 +69,7 @@ let selectionBusy = false,
 const builderSettings = {
   subject: '',
   system: '',
+  category: '',
   history: 'all',
   order: 'random',
   name: '',
@@ -428,6 +430,15 @@ function questionId(ref) {
 function distinctQuestionCount(topicList) {
   return new Set(topicList.flatMap((topic) => topic.refs.map(questionId))).size
 }
+function categoriesIn(subjectId, scopedTopics) {
+  const eligible = new Set(scopedTopics.map((topic) => topic.id))
+  return (categories.get(subjectId) || [])
+    .map((category) => ({
+      ...category,
+      topics: category.topics.filter((topic) => eligible.has(topic.id)),
+    }))
+    .filter((category) => category.topics.length)
+}
 function relatedTopicLinks(id) {
   const related = questionTopics.get(id) || []
   if (related.length < 2) return ''
@@ -475,7 +486,9 @@ function browseTests(id, system = '') {
     selectControl('browse-system', 'System', options, system) +
     '<label class="searchbox">' +
     icon('search') +
-    '<input id="filter" type="search" placeholder="Search topics..." aria-label="Filter topics" value="' +
+    '<input id="filter" type="search" placeholder="' +
+    (subject ? 'Search topics and categories...' : 'Search topics...') +
+    '" aria-label="Filter topics" value="' +
     esc(filter) +
     '"></label><div class="select-wrap"><select id="status" aria-label="Filter by status">' +
     [
@@ -501,14 +514,19 @@ function browseTests(id, system = '') {
   renderCatalog()
 }
 function renderCatalog() {
-  const found = topicsIn(browseSubject, browseSystem).filter(
+  const term = filter.trim().toLowerCase()
+  const available = topicsIn(browseSubject, browseSystem).filter(
     (t) =>
-      t.title.toLowerCase().includes(filter.trim().toLowerCase()) &&
       (testStatus === 'all' ||
         (testStatus === 'saved' && db.saved.includes(t.id)) ||
         (testStatus === 'active' && activeFor(t)) ||
         (testStatus === 'done' && doneFor(t))),
   )
+  if (subjects.has(browseSubject)) {
+    renderCategories(available, term)
+    return
+  }
+  const found = available.filter((t) => t.title.toLowerCase().includes(term))
   const pages = Math.max(1, Math.ceil(found.length / pageSize))
   page = Math.min(page, pages)
   $('catalog').innerHTML = found.length
@@ -539,6 +557,39 @@ function renderCatalog() {
       icon('right') +
       '</button></div></div>'
     : empty('No matching topics', 'Try a different search or filter.', 'search')
+}
+const openCategories = new Map()
+function renderCategories(available, term) {
+  const container = $('catalog')
+  const previous = openCategories.get(browseSubject) || new Set()
+  const groups = categoriesIn(browseSubject, available)
+    .map((category) => ({
+      ...category,
+      topics: category.title.toLowerCase().includes(term)
+        ? category.topics
+        : category.topics.filter((topic) => topic.title.toLowerCase().includes(term)),
+    }))
+    .filter((category) => category.topics.length)
+  container.innerHTML = groups.length
+    ? '<div class="topic-categories">' + groups.map((group) => {
+      const count = group.topics.length
+      return '<details class="topic-category" data-category="' + esc(group.title) + '"' +
+        (term || previous.has(group.title) ? ' open' : '') +
+        '><summary><strong>' + esc(group.title) + '</strong><span>' +
+        fmt(count) + (count === 1 ? ' topic' : ' topics') +
+        '</span></summary><div class="tests ' + (db.layout === 'list' ? 'list-mode' : '') +
+        '">' + group.topics.map(topicCard).join('') + '</div></details>'
+    }).join('') + '</div>'
+    : empty('No matching topics', 'Try a different search or filter.', 'search')
+  if (!term) {
+    openCategories.set(browseSubject, previous)
+    for (const group of container.querySelectorAll('[data-category]')) {
+      group.addEventListener('toggle', () => {
+        if (group.open) previous.add(group.dataset.category)
+        else previous.delete(group.dataset.category)
+      })
+    }
+  }
 }
 function modes() {
   return (
@@ -607,7 +658,11 @@ function info(t, source, system) {
 function matchingTopics() {
   const term = $('pick-search')?.value.trim().toLowerCase() || ''
   const available = topicsIn(builderSettings.subject, builderSettings.system)
-  return available.filter((t) => t.title.toLowerCase().includes(term))
+  const scoped = builderSettings.category
+    ? categoriesIn(builderSettings.subject, available)
+        .find((group) => group.title === builderSettings.category)?.topics || []
+    : available
+  return scoped.filter((t) => t.title.toLowerCase().includes(term))
 }
 function picker() {
   const hits = matchingTopics()
@@ -659,6 +714,17 @@ function pickSummary() {
 function builderSystemControl() {
   return selectControl('pick-system', 'System', systemOptions(builderSettings.subject), builderSettings.system)
 }
+function builderCategoryControl() {
+  const { subject, system } = builderSettings
+  const available = categoriesIn(subject, topicsIn(subject, system))
+  if (!available.some((group) => group.title === builderSettings.category))
+    builderSettings.category = ''
+  if (!available.length) return ''
+  return selectControl('pick-category', 'Category', [
+    ['', 'All categories'],
+    ...available.map((group) => [group.title, group.title]),
+  ], builderSettings.category)
+}
 function custom() {
   setPage('Custom practice')
   content.innerHTML =
@@ -674,6 +740,7 @@ function custom() {
       builderSettings.subject,
     ) +
     '<div id="pick-system-field">' + builderSystemControl() + '</div>' +
+    '<div id="pick-category-field">' + builderCategoryControl() + '</div>' +
     '<label for="pick-search">Topics</label><label class="searchbox">' +
     icon('search') +
     '<input type="search" id="pick-search" placeholder="Find topics to include"></label><div class="picklist" id="picks"></div><div class="tags" id="picked"></div><div class="row"><button type="button" class="btn" data-act="select-all">Select all matching topics</button><button type="button" class="plain" data-act="clear-topics">Clear selection</button></div></div><div class="field"><label for="num-q">Number of questions</label><input id="num-q" type="number" min="1" required> <span class="hint" id="available"></span></div></div>' +
@@ -1949,13 +2016,20 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'pick-subject') {
     builderSettings.subject = e.target.value
+    builderSettings.category = ''
     if (!systemOptions(builderSettings.subject).some(([id]) => id === builderSettings.system))
       builderSettings.system = ''
     $('pick-system-field').innerHTML = builderSystemControl()
+    $('pick-category-field').innerHTML = builderCategoryControl()
     picker()
   }
   if (e.target.id === 'pick-system') {
     builderSettings.system = e.target.value
+    $('pick-category-field').innerHTML = builderCategoryControl()
+    picker()
+  }
+  if (e.target.id === 'pick-category') {
+    builderSettings.category = e.target.value
     picker()
   }
   if (e.target.id === 'browse-system') {
@@ -2079,11 +2153,11 @@ async function init() {
   theme()
   try {
     const files = await Promise.all(
-      ['catalog.json', 'subjects.json', 'taxonomy.json'].map((name) => fetch(name)),
+      ['catalog.json', 'subjects.json', 'taxonomy.json', 'categories.json'].map((name) => fetch(name)),
     )
     if (files.some((file) => !file.ok)) throw Error()
-    const [catalog, groups, taxonomy] = await Promise.all(files.map((file) => file.json()))
-    indexCatalog(catalog, groups, taxonomy)
+    const [catalog, groups, taxonomy, categoryData] = await Promise.all(files.map((file) => file.json()))
+    indexCatalog(catalog, groups, taxonomy, categoryData)
     expire()
     render()
   } catch (e) {
@@ -2094,10 +2168,17 @@ async function init() {
     )
   }
 }
-function indexCatalog(catalog, groups, taxonomy) {
+function indexCatalog(catalog, groups, taxonomy, categoryData) {
   topics = catalog
   byID = new Map(topics.map((topic) => [topic.id, topic]))
   systems = new Map(Object.entries(taxonomy.systems))
+  categories = new Map(Object.entries(categoryData).map(([subject, entries]) => [
+    subject,
+    entries.map((entry) => ({
+      title: entry.title,
+      topics: entry.topics.map((id) => byID.get(id)),
+    })),
+  ]))
   const canonical = new Map()
   for (const topic of topics) {
     topic.systems = taxonomy.topics[topic.id]
