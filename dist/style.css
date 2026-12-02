@@ -35,6 +35,7 @@
 * {
   box-sizing: border-box;
 }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   background: var(--ground);
@@ -151,8 +152,13 @@ button:active:not(:disabled) {
   width: 36px;
   height: 36px;
 }
-nav {
+#sidebar nav {
   padding: 28px 14px 10px;
+  overflow-y: auto;
+}
+#close-nav {
+  position: absolute;
+  inset: 16px 5px auto auto;
 }
 .nav-label {
   font-size: 0.72rem;
@@ -992,6 +998,8 @@ a.back {
   padding: 8px 10px;
   max-width: 130px;
 }
+.field .searchbox { display: flex; }
+.pick-more { margin: 6px 10px; }
 .picklist {
   height: 205px;
   overflow: auto;
@@ -1476,6 +1484,7 @@ dialog::backdrop,
 }
 .modal-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 14px;
@@ -1594,6 +1603,7 @@ dialog::backdrop,
   body.nav-open #sidebar {
     transform: none;
   }
+  body.nav-open { overflow: hidden; }
   #workspace {
     margin-left: 0;
   }

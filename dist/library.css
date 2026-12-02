@@ -90,6 +90,7 @@
 .library-toggle[aria-expanded="true"] svg {
   transform: none;
 }
+.library-tree-trigger { display: none; }
 .library-list {
   padding: 18px;
 }
@@ -163,6 +164,18 @@
   }
   .library-tree {
     display: none;
+  }
+  .library-tree-trigger {
+    display: inline-flex;
+    margin-block-end: 10px;
+  }
+  .library-tree-trigger[aria-expanded="true"] .ico:last-child {
+    transform: rotate(180deg);
+  }
+  .library-tree.mobile-open {
+    display: block;
+    max-height: 45dvh;
+    margin-block-end: 12px;
   }
 }
 @media (max-width: 530px) {

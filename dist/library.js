@@ -51,7 +51,7 @@ function libraryTree(folder, current) {
     link + '</div>' +
     (folder.children.length
       ? '<ul' + (expanded ? '' : ' hidden') + '>' +
-        folder.children.map((child) => libraryTree(child, current)).join('') + '</ul>'
+        (expanded ? folder.children.map((child) => libraryTree(child, current)).join('') : '') + '</ul>'
       : '') + '</li>'
 }
 
@@ -83,9 +83,9 @@ function renderLibraryEntries(folder) {
   const tokens = term.split(/\s+/)
   const matches = (title) => tokens.every((token) => title.toLowerCase().includes(token))
   const folders = [...libraryFolders.values()].filter((entry) =>
-    matches(libraryTrail(entry).map((part) => part.title).join(' ')),
+    (!folder.path || entry.path.startsWith(folder.path + '/')) && matches(entry.title),
   )
-  const ids = libraryRoot.topicIds.filter((id) => matches(libraryName(id)) || matches(byID.get(id).title))
+  const ids = folder.topicIds.filter((id) => matches(libraryName(id)) || matches(byID.get(id).title))
   results.innerHTML = folders.length || ids.length
     ? libraryEntries(folders, ids, folder)
     : empty('No matching topics or folders', 'Try a different search.', 'search')
@@ -104,9 +104,12 @@ function renderLibrary(path) {
   content.innerHTML =
     '<div class="library-page"><div class="library-page-heading"><h1>Library</h1>' +
     '<label class="searchbox">' + icon('search') +
-    '<input type="search" id="library-search" aria-label="Search the library" placeholder="Find a topic or folder" value="' +
+    '<input type="search" id="library-search" aria-label="' + (path ? 'Search this folder' : 'Search the library') +
+    '" placeholder="' + (path ? 'Search this folder' : 'Find a topic or folder') + '" value="' +
     esc(librarySearch) + '"></label></div><div class="library-browser">' +
-    '<nav class="library-tree" aria-label="Library folders"><ul>' +
+    '<button class="btn library-tree-trigger" type="button" aria-controls="library-tree" aria-expanded="false">' +
+    icon('layers') + 'Folder navigation' + icon('chevron') + '</button>' +
+    '<nav id="library-tree" class="library-tree" aria-label="Library folders"><ul>' +
     libraryRoot.children.map((entry) => libraryTree(entry, folder)).join('') +
     '</ul></nav><section class="library-list" aria-labelledby="library-folder-title">' +
     '<nav class="library-breadcrumbs" aria-label="Library location">' +
@@ -123,13 +126,22 @@ function renderLibrary(path) {
     librarySearch = event.target.value
     renderLibraryEntries(folder)
   })
+  const trigger = content.querySelector('.library-tree-trigger')
+  trigger.addEventListener('click', () => {
+    const open = trigger.getAttribute('aria-expanded') !== 'true'
+    trigger.setAttribute('aria-expanded', open)
+    $('library-tree').classList.toggle('mobile-open', open)
+  })
   content.querySelector('.library-tree').addEventListener('click', (event) => {
     const toggle = event.target.closest('[data-library-toggle]')
     if (!toggle) return
     const path = toggle.dataset.libraryToggle
     const open = toggle.getAttribute('aria-expanded') !== 'true'
     toggle.setAttribute('aria-expanded', open)
-    toggle.closest('li').lastElementChild.hidden = !open
+    const list = toggle.closest('li').lastElementChild
+    if (open && !list.childElementCount)
+      list.innerHTML = libraryFolders.get(path).children.map((child) => libraryTree(child, folder)).join('')
+    list.hidden = !open
     if (open) expandedLibraryFolders.add(path)
     else expandedLibraryFolders.delete(path)
   })
@@ -145,5 +157,8 @@ function practiceLibraryFolder() {
   builderSettings.system = ''
   builderSettings.category = ''
   builderSettings.libraryPath = folder.path
+  builderSettings.history = 'all'
+  builderSettings.qid = ''
+  builderSettings.name = ''
   go('custom')
 }

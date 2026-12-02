@@ -122,6 +122,7 @@ function pauseDialog() {
     button('Exit session', 'dashboard') + button('Resume', 'resume-study', 'primary') + '</div>')
   $('modal').querySelector('.modal-head button').hidden = true
   dialog.classList.add('study-pause')
+  $('modal').querySelector('[data-act="resume-study"]').focus()
 }
 
 function choiceState(attempt, question, index = attempt.at) {

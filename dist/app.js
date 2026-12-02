@@ -85,12 +85,12 @@ function selectControl(id, label, options, value) {
     esc(label) +
     '<span class="select-wrap"><select id="' +
     id +
-    '">' +
+    '" aria-label="' + esc(label) + '">' +
     options
       .map(
         ([v, l]) =>
           '<option value="' +
-          v +
+          esc(v) +
           '" ' +
           (value === v ? 'selected' : '') +
           '>' +
@@ -200,7 +200,8 @@ function advancedControls() {
     ) +
     '</div><details class="builder-advanced"><summary>More session options</summary><div class="builder-settings"><label class="build-control">Session name<input id="session-name" maxlength="100" placeholder="Optional" value="' +
     esc(builderSettings.name) +
-    '"></label><label class="build-control">Exam duration (minutes)<input type="number" id="exam-duration" min="1" max="1440" placeholder="Automatic" value="' +
+    '"></label><label class="build-control" id="duration-field"' + (mode === 'exam' ? '' : ' hidden') + '>Exam duration (minutes)<input type="number" id="exam-duration" min="1" max="1440"' +
+    (mode === 'exam' ? '' : ' disabled') + ' placeholder="Automatic" value="' +
     esc(builderSettings.duration) +
     '"></label></div><label class="build-control">Specific question IDs<input id="specific-qids" placeholder="Optional, separated by commas" value="' +
     esc(builderSettings.qid) +
@@ -208,7 +209,10 @@ function advancedControls() {
   )
 }
 const pageSize = 24
-const route = () => decodeURIComponent(location.hash.slice(1) || 'dashboard')
+function route() {
+  try { return decodeURIComponent(location.hash.slice(1)) || 'dashboard' }
+  catch { return 'dashboard' }
+}
 function go(path) {
   if (route() === path) {
     render()
@@ -221,7 +225,7 @@ function notice(s) {
 }
 function button(text, action, kind = '', symbol = '') {
   return (
-    '<button class="btn ' +
+    '<button type="button" class="btn ' +
     kind +
     '" data-act="' +
     action +
@@ -280,10 +284,17 @@ function setPage(s) {
   nav()
   theme()
 }
-function closeMenu() {
+const compactNav = window.matchMedia('(max-width: 850px)')
+function closeMenu(restoreFocus = false) {
+  const wasOpen = document.body.classList.contains('nav-open')
   document.body.classList.remove('nav-open')
   $('scrim').hidden = true
+  $('sidebar').inert = compactNav.matches
+  $('workspace').inert = false
+  $('menu').setAttribute('aria-expanded', 'false')
+  if (wasOpen && restoreFocus && compactNav.matches) $('menu').focus()
 }
+compactNav.addEventListener('change', () => closeMenu(true))
 function modal(title, body) {
   dialog.classList.remove('session-drawer', 'study-pause')
   $('modal').innerHTML =
@@ -324,7 +335,7 @@ const activeFor = (t) =>
 const doneFor = (t) => db.attempts.some((a) => a.finished && a.topic === t.id)
 function metrics() {
   const finished = done(),
-    total = finished.reduce((n, a) => n + a.refs.length, 0),
+    total = finished.reduce((n, a) => n + a.score.right + a.score.wrong, 0),
     correct = finished.reduce((n, a) => n + a.score.right, 0)
   return [
     ['Topics', fmt(topics.length), 'teal', 'layers'],
@@ -336,7 +347,7 @@ function metrics() {
     ],
     ['Completed', fmt(finished.length), 'purple', 'checkcircle'],
     [
-      'Avg. accuracy',
+      'Answer accuracy',
       total ? Math.round((100 * correct) / total) + '%' : '—',
       'orange',
       'target',
@@ -605,7 +616,7 @@ function modes() {
     ]
       .map(
         ([v, t, s, i]) =>
-          '<button class="mode ' +
+          '<button type="button" class="mode ' +
           (mode === v ? 'chosen' : '') +
           '" data-mode="' +
           v +
@@ -622,6 +633,9 @@ function modes() {
       .join('') +
     '</div>'
   )
+}
+function startLabel(customized) {
+  return mode === 'exam' ? 'Start exam' : customized ? 'Start custom practice' : 'Start practice'
 }
 function info(t, source, system) {
   setPage('Topic')
@@ -654,7 +668,7 @@ function info(t, source, system) {
     '</div></div></div>' +
     '<div class="setup-card"><h2 class="section-head">Choose a mode</h2>' +
     modes() +
-    button('Start practice', 'start', 'primary') +
+    button(startLabel(false), 'start', 'primary') +
     '</div><div style="margin-top:16px">' +
     active()
       .filter((a) => a.topic === t.id)
@@ -676,11 +690,20 @@ function matchingTopics() {
     (t.title.toLowerCase().includes(term) || libraryName(t.id).toLowerCase().includes(term)),
   )
 }
-function picker() {
+const pickBatch = 150
+let pickLimit = pickBatch
+function picker(reset = true) {
   const hits = matchingTopics()
-  $('picks').innerHTML =
+  if (reset) {
+    pickLimit = pickBatch
+    $('picks').scrollTop = 0
+  }
+  const list = $('picks')
+  const oldLimit = list.querySelectorAll('[data-pick]').length
+  const moreWasFocused = document.activeElement?.dataset.act === 'more-topics'
+  list.innerHTML =
     hits
-      .slice(0, 150)
+      .slice(0, pickLimit)
       .map(
         (t) =>
           '<label><input type="checkbox" data-pick="' +
@@ -694,11 +717,12 @@ function picker() {
           ')</small></label>',
       )
       .join('') || '<p class="hint">No matching topics.</p>'
-  if (hits.length > 150)
-    $('picks').insertAdjacentHTML(
+  if (hits.length > pickLimit)
+    list.insertAdjacentHTML(
       'beforeend',
-      '<p class="hint">Narrow your search to see more topics.</p>',
+      button('Show more topics (' + fmt(pickLimit) + ' of ' + fmt(hits.length) + ')', 'more-topics', 'pick-more'),
     )
+  if (moreWasFocused) list.querySelectorAll('[data-pick]')[oldLimit]?.focus()
   pickSummary()
 }
 function pickSummary() {
@@ -709,7 +733,7 @@ function pickSummary() {
       : Array.from(selectedTopics)
           .map(
             (id) =>
-              '<button class="chip" data-unpick="' +
+              '<button type="button" class="chip" data-unpick="' +
               esc(id) +
               '" aria-label="Remove ' +
               esc(byID.get(id).title) +
@@ -718,7 +742,9 @@ function pickSummary() {
               ' ×</button>',
           )
           .join('')
-  $('available').textContent = fmt(count) + ' available questions'
+  $('available').textContent = !selectedTopics.size ? 'Select a topic to get started.' : count
+    ? fmt(count) + (count === 1 ? ' available question' : ' available questions')
+    : 'No questions match the selected topics and filters.'
   $('num-q').max = Math.max(1, count)
   $('num-q').value = Math.min(customCount, Math.max(1, count)) || 1
   $('start-custom').disabled = !count
@@ -758,11 +784,11 @@ function custom() {
       '</span><button type="button" class="plain" data-act="clear-library-scope">Remove folder filter</button></div>' : '') +
     '<label for="pick-search">Topics</label><label class="searchbox">' +
     icon('search') +
-    '<input type="search" id="pick-search" placeholder="Find topics to include"></label><div class="picklist" id="picks"></div><div class="tags" id="picked"></div><div class="row"><button type="button" class="btn" data-act="select-all">Select all matching topics</button><button type="button" class="plain" data-act="clear-topics">Clear selection</button></div></div><div class="field"><label for="num-q">Number of questions</label><input id="num-q" type="number" min="1" required> <span class="hint" id="available"></span></div></div>' +
+    '<input type="search" id="pick-search" placeholder="Find topics to include"></label><div class="picklist" id="picks"></div><div class="tags" id="picked"></div><div class="row"><button type="button" class="btn" data-act="select-all">Select all matching topics</button><button type="button" class="plain" data-act="clear-topics">Clear selection</button></div></div><div class="field"><label for="num-q">Number of questions</label><input id="num-q" type="number" min="1" required aria-describedby="available"> <span class="hint" id="available" role="status"></span></div></div>' +
     advancedControls() +
     '<h2 class="section-head" style="margin-top:18px">Session mode</h2>' +
     modes() +
-    '<button type="submit" class="btn primary" id="start-custom">Start custom practice</button></form>'
+    '<button type="submit" class="btn primary" id="start-custom">' + startLabel(true) + '</button></form>'
   picker()
 }
 function marksList() {
@@ -906,12 +932,12 @@ async function loadTest(id) {
       })
       if (!response.ok)
         throw Error('This site could not load the test (HTTP ' + response.status + ').')
-      const json =
-        response.headers.get('content-encoding') === 'gzip'
-          ? response
-          : new Response(
-              response.body.pipeThrough(new DecompressionStream('gzip')),
-            )
+      // A host can serve the gzip file directly or apply its own HTTP compression.
+      const bytes = new Uint8Array(await response.arrayBuffer())
+      const body = new Response(bytes)
+      const json = bytes[0] === 0x1f && bytes[1] === 0x8b
+        ? new Response(body.body.pipeThrough(new DecompressionStream('gzip')))
+        : body
       data = await json.json()
       if (!Array.isArray(data.questions) || !data.questions.length)
         throw Error('The test file contains no questions.')
@@ -1020,6 +1046,13 @@ function rich(raw, keys = false) {
         : inside
     }
     if (tag === 'br' || tag === 'hr') return '<' + tag + '>'
+    if (tag === 'th' || tag === 'td') {
+      const spans = ['rowspan', 'colspan'].map((attr) => {
+        const value = node.getAttribute(attr)
+        return /^\d{1,3}$/.test(value || '') ? ' ' + attr + '="' + value + '"' : ''
+      }).join('')
+      return '<' + tag + spans + '>' + inside + '</' + tag + '>'
+    }
     if (node.classList.contains('Highlight') && keys)
       return '<mark class="key-visible">' + inside + '</mark>'
     if (node.classList.contains('wichtig'))
@@ -1119,6 +1152,7 @@ function finish(a, at = Date.now()) {
 }
 function expire() {
   const now = Date.now()
+  let updateList = false
   for (const a of active()) {
     if (a.deadline && now >= a.deadline) {
       finish(a, a.deadline)
@@ -1126,28 +1160,30 @@ function expire() {
         if (dialog.open) dialog.close()
         go('result/' + a.id)
         notice('Time is up. Your exam has been submitted.')
-      }
+      } else updateList = true
     }
   }
+  if (topics.length && updateList && !dialog.open && ['dashboard', 'results', 'test'].includes(route().split('/')[0]))
+    render()
 }
 function timerText(a) {
   const sec = Math.max(0, Math.ceil(((a.deadline || 0) - Date.now()) / 1000))
   return [Math.floor(sec / 60), String(sec % 60).padStart(2, '0')].join(':')
 }
-function makeSession(name, topic, refs, minutes, at = 0) {
+function makeSession(name, topic, refs, minutes, sessionMode) {
   const start = Date.now(),
     a = {
       id: uid(),
       name,
       topic,
       refs,
-      mode,
-      at,
+      mode: sessionMode,
+      at: 0,
       start,
       finished: 0,
       answers: {},
       flags: [],
-      deadline: mode === 'exam' ? start + minutes * 60000 : null,
+      deadline: sessionMode === 'exam' ? start + minutes * 60000 : null,
     }
   db.attempts.push(a)
   save()
@@ -1164,7 +1200,8 @@ function mix(a) {
 async function startSession(customized = false) {
   if (selectionBusy) return
   const t = byID.get(route().split('/')[1]),
-    buildRoute = route()
+    buildRoute = route(),
+    sessionMode = mode
   let refs, name, topic, minutes
   if (customized) {
     const limit = Number($('num-q')?.value)
@@ -1195,16 +1232,14 @@ async function startSession(customized = false) {
   }
   try {
     await loadTest(refs[0].t)
-    if (route() === buildRoute) makeSession(name, topic, refs, minutes)
+    if (route() === buildRoute) makeSession(name, topic, refs, minutes, sessionMode)
   } catch (err) {
     if (route() === buildRoute) sourceError(err)
   } finally {
     selectionBusy = false
     if (startButton) {
-      startButton.disabled = false
-      startButton.textContent = customized
-        ? 'Start custom practice'
-        : 'Start practice'
+      startButton.disabled = customized && !matchingRefs().length
+      startButton.textContent = startLabel(customized)
     }
   }
 }
@@ -1316,7 +1351,7 @@ function question(a, review = false) {
     '<nav class="session-footer" aria-label="Question navigation">' +
     button(review ? 'Exit review' : 'Exit session', review ? 'summary' : 'dashboard') +
     '<button data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' + icon('left') + 'Previous</button>' +
-    (last ? button('See analysis', review ? 'summary' : 'finish', 'advance')
+    (last ? button(review || a.mode === 'study' ? 'See analysis' : 'Finish exam', review ? 'summary' : 'finish', 'advance')
       : '<button class="advance" data-jump="' + (a.at + 1) + '">Next ' + icon('right') + '</button>') + '</nav>'
   updateExplanationToggle()
   updateReaderFont()
@@ -1479,8 +1514,12 @@ function searchResults() {
     output.innerHTML = '<p class="hint">Enter a topic name or a question ID.</p>'
     return
   }
+  const words = term.split(/\s+/)
   const results = topics
-      .filter((t) => t.title.toLowerCase().includes(term))
+      .filter((t) => {
+        const titles = (t.title + ' ' + libraryName(t.id)).toLowerCase()
+        return words.every((word) => titles.includes(word))
+      })
       .slice(0, 18),
     qs = term.length >= 3 ? qindex.get(term) || [] : []
   output.innerHTML =
@@ -1680,8 +1719,7 @@ async function openSingle(t, n) {
         a.refs[0].n === n,
     )
     if (existing) return go('session/' + existing.id)
-    mode = 'study'
-    makeSession(byID.get(t).title, null, [{ t, n }], 1)
+    makeSession(byID.get(t).title, null, [{ t, n }], 1, 'study')
   } catch (e) {
     sourceError(e)
   }
@@ -1738,12 +1776,17 @@ function action(type) {
     case 'close':
       dialog.close()
       return
+    case 'close-nav':
+      return closeMenu(true)
+    case 'more-topics':
+      pickLimit += pickBatch
+      return picker(false)
     case 'select-all':
       for (const topic of matchingTopics()) selectedTopics.add(topic.id)
-      return picker()
+      return picker(false)
     case 'clear-topics':
       selectedTopics.clear()
-      return picker()
+      return picker(false)
     case 'practice-library':
       return practiceLibraryFolder()
     case 'clear-library-scope':
@@ -1951,6 +1994,7 @@ function action(type) {
   }
 }
 document.addEventListener('click', (e) => {
+  if (e.target.closest('#sidebar a') && document.body.classList.contains('nav-open')) closeMenu(true)
   if (!e.target.closest('.reader-font-control')) toggleReaderFont(false)
   const target = e.target.closest('summary.answer-summary,button[data-option]')
   if (target) {
@@ -1965,6 +2009,10 @@ document.addEventListener('click', (e) => {
   if (b.id === 'menu') {
     document.body.classList.add('nav-open')
     $('scrim').hidden = false
+    $('sidebar').inert = false
+    $('menu').setAttribute('aria-expanded', 'true')
+    $('close-nav').focus()
+    $('workspace').inert = true
     return
   }
   const d = b.dataset
@@ -2010,20 +2058,30 @@ document.addEventListener('click', (e) => {
   if (d.layout) {
     db.layout = d.layout
     save()
-    browseTests(browseSubject)
+    browseTests(browseSubject, browseSystem)
+    content.querySelector('[data-layout="' + db.layout + '"]')?.focus({ preventScroll: true })
     return
   }
   if (d.mode) {
     e.preventDefault()
     mode = d.mode
     const area = b.closest('.modes')
-    area.outerHTML = modes()
+    for (const item of area.querySelectorAll('[data-mode]')) {
+      item.classList.toggle('chosen', item === b)
+      item.setAttribute('aria-pressed', item === b)
+    }
+    if ($('duration-field')) {
+      $('duration-field').hidden = mode !== 'exam'
+      $('exam-duration').disabled = mode !== 'exam'
+    }
+    const start = $('start-custom') || content.querySelector('[data-act="start"]')
+    if (start && !selectionBusy) start.textContent = startLabel(!!$('start-custom'))
     return
   }
   if (d.unpick) {
     e.preventDefault()
     selectedTopics.delete(d.unpick)
-    picker()
+    picker(false)
     return
   }
   if (d.session) return go('session/' + d.session)
@@ -2108,6 +2166,10 @@ document.addEventListener('submit', (e) => {
     startSession(true)
   }
 })
+content.addEventListener('invalid', (event) => {
+  const section = event.target.closest('.builder-advanced')
+  if (section) section.open = true
+}, true)
 content.addEventListener('toggle', (e) => {
   const label = e.target.dataset?.rationale
   if (!label || !content.contains(e.target)) return
@@ -2130,7 +2192,10 @@ content.addEventListener('toggle', (e) => {
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
-    if (topics.length) searchDialog()
+    if (topics.length && !dialog.open) {
+      closeMenu()
+      searchDialog()
+    }
     return
   }
   if (e.key === 'Escape') {
@@ -2139,7 +2204,7 @@ document.addEventListener('keydown', (e) => {
       toggleReaderFont(false, true)
       return
     }
-    closeMenu()
+    closeMenu(true)
   }
   if (
     dialog.open ||
@@ -2188,10 +2253,15 @@ window.addEventListener('storage', (event) => {
       else activeStudyClock = null
     }
     expire()
-    if (!dialog.open) render()
+    if (!dialog.open) {
+      if (route() === 'custom' && $('builder')) {
+        theme()
+        pickSummary()
+      } else render()
+    }
   } catch {}
 })
-$('scrim').addEventListener('click', closeMenu)
+$('scrim').addEventListener('click', () => closeMenu(true))
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog && !dialog.classList.contains('study-pause')) dialog.close()
 })
