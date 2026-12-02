@@ -556,9 +556,37 @@ main:focus {
 .shelf-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 15px;
+}
+.shelf-tools .build-control {
+  max-width: 100%;
+}
+.shelf-tools .searchbox {
+  flex: 1;
+}
+.topic-classification {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.topic-classification strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.88rem;
+}
+.topic-classification a.chip,
+.question-classification a.chip {
+  white-space: normal;
+  text-decoration: none;
+}
+.question-classification summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.question-classification .tags {
+  margin-top: 8px;
 }
 .searchbox {
   display: flex;
@@ -1744,6 +1772,9 @@ dialog::backdrop,
 }
 .field .tags {
   margin: 7px 0;
+}
+#pick-system-field {
+  margin-block: 12px;
 }
 .picklist label {
   cursor: pointer;

@@ -40,12 +40,15 @@ function save() {
 }
 let topics = [],
   subjects = new Map(),
+  systems = new Map(),
+  questionTopics = new Map(),
   byID = new Map(),
   qindex = new Map(),
   cache = new Map(),
   pending = new Map()
 let routeVersion = 0,
   browseSubject = '',
+  browseSystem = '',
   filter = '',
   testStatus = 'all',
   page = 1,
@@ -64,6 +67,7 @@ let selectionBusy = false,
   toastTime
 const builderSettings = {
   subject: '',
+  system: '',
   history: 'all',
   order: 'random',
   name: '',
@@ -98,7 +102,6 @@ function matchingRefs() {
   const latest = new Map(),
     everWrong = new Set(),
     flagged = new Set()
-  const questionId = (r) => byID.get(r.t)?.ids[r.n]
   for (const a of db.attempts) {
     a.flags.forEach((i) => flagged.add(questionId(a.refs[i])))
     if (!a.finished && a.mode === 'exam') continue
@@ -131,16 +134,17 @@ function matchingRefs() {
   }
   for (const t of topics) {
     if (!selectedTopics.has(t.id)) continue
-    t.ids.forEach((id, n) => {
+    for (const ref of t.refs) {
+      const id = questionId(ref)
       if (
         included.has(id) ||
         (specific.size && !specific.has(id.toLowerCase())) ||
         !filters[builderSettings.history](id)
       )
-        return
+        continue
       included.add(id)
-      refs.push({ t: t.id, n })
-    })
+      refs.push({ ...ref, group: t.id })
+    }
   }
   return refs
 }
@@ -149,8 +153,8 @@ function chooseRefs(pool, limit) {
   if (builderSettings.order === 'ordered') return pool.slice(0, limit)
   const groups = new Map()
   for (const ref of pool) {
-    if (!groups.has(ref.t)) groups.set(ref.t, [])
-    groups.get(ref.t).push(ref)
+    if (!groups.has(ref.group)) groups.set(ref.group, [])
+    groups.get(ref.group).push(ref)
   }
   const queues = mix([...groups.values()].map(mix)),
     result = []
@@ -320,7 +324,7 @@ function metrics() {
     ['Topics', fmt(topics.length), 'teal', 'layers'],
     [
       'Questions',
-      fmt(topics.reduce((n, t) => n + t.count, 0)),
+      fmt(questionTopics.size),
       'blue',
       'clipboard',
     ],
@@ -352,8 +356,8 @@ function topicCard(t) {
     '"><h3>' +
     esc(t.title) +
     '</h3><span class="test-meta">' +
-    fmt(t.count) +
-    (t.count === 1 ? ' question' : ' questions') +
+    fmt(t.refs.length) +
+    (t.refs.length === 1 ? ' question' : ' questions') +
     '</span></button><button class="mark" aria-label="' +
     (saved ? 'Remove bookmark for ' : 'Bookmark ') +
     esc(t.title) +
@@ -387,7 +391,7 @@ function dashboard() {
   content.innerHTML =
     '<section class="hero"><div class="hero-copy"><div class="eyebrow">' +
     icon('layers') +
-    'AMBOSS Combined</div><h1>Clinical question bank</h1><p>Browse by subject or build your own practice test.</p>' +
+    'AMBOSS Combined</div><h1>Clinical question bank</h1><p>Browse by subject and system, or build your own practice test.</p>' +
     button('Custom practice', 'custom', 'lime', 'plus') +
     '</div><div class="hero-art" aria-hidden="true"><img src="assets/heart.webp" alt=""><span class="art-tick"></span></div></section><div class="metrics">' +
     metrics() +
@@ -410,22 +414,51 @@ function subjectCard(subject) {
     ' questions</small></a>'
   )
 }
-function browseTests(id) {
+function topicsIn(subjectId, systemId) {
+  const available = subjects.get(subjectId)?.topics ?? topics
+  return systemId ? available.filter((topic) => topic.systems.includes(systemId)) : available
+}
+function systemOptions(subjectId) {
+  const available = new Set(topicsIn(subjectId).flatMap((topic) => topic.systems))
+  return [['', 'All systems'], ...[...systems].filter(([id]) => available.has(id))]
+}
+function questionId(ref) {
+  return ref && byID.get(ref.t)?.ids[ref.n]
+}
+function distinctQuestionCount(topicList) {
+  return new Set(topicList.flatMap((topic) => topic.refs.map(questionId))).size
+}
+function relatedTopicLinks(id) {
+  const related = questionTopics.get(id) || []
+  if (related.length < 2) return ''
+  return '<details class="question-classification"><summary>Related topics</summary><div class="tags">' +
+    related.map((topic) =>
+      '<a class="chip" href="#test/' + esc(topic.id) + '">' + esc(topic.title) + '</a>',
+    ).join('') + '</div></details>'
+}
+function browseTests(id, system = '') {
   const subject = subjects.get(id)
   if (id !== 'all' && !subject) return go('dashboard')
+  const options = systemOptions(id)
+  if (!options.some(([key]) => key === system)) return go('dashboard/' + id)
   if (browseSubject !== id) {
     browseSubject = id
     filter = ''
     testStatus = 'all'
     page = 1
   }
+  if (browseSystem !== system) {
+    browseSystem = system
+    page = 1
+  }
+  const scoped = topicsIn(id, system)
   const title = subject?.title || 'All topics'
   setPage(title)
   content.innerHTML =
     '<a class="back" href="#dashboard">' +
     icon('left') +
     'All subjects</a><div class="headrow"><div id="browse-title">' +
-    heading(title, fmt(subject?.topics.length ?? topics.length) + ' topics') +
+    heading(title, fmt(scoped.length) + ' topics · ' + fmt(distinctQuestionCount(scoped)) + ' questions') +
     '</div><div class="view-toggle"><button class="' +
     (db.layout === 'grid' ? 'sel' : '') +
     '" data-layout="grid" aria-label="Grid view" aria-pressed="' +
@@ -438,7 +471,9 @@ function browseTests(id) {
     (db.layout === 'list') +
     '">' +
     icon('list') +
-    '</button></div></div><div class="shelf-tools"><label class="searchbox">' +
+    '</button></div></div><div class="shelf-tools">' +
+    selectControl('browse-system', 'System', options, system) +
+    '<label class="searchbox">' +
     icon('search') +
     '<input id="filter" type="search" placeholder="Search topics..." aria-label="Filter topics" value="' +
     esc(filter) +
@@ -466,7 +501,7 @@ function browseTests(id) {
   renderCatalog()
 }
 function renderCatalog() {
-  const found = (subjects.get(browseSubject)?.topics ?? topics).filter(
+  const found = topicsIn(browseSubject, browseSystem).filter(
     (t) =>
       t.title.toLowerCase().includes(filter.trim().toLowerCase()) &&
       (testStatus === 'all' ||
@@ -532,11 +567,13 @@ function modes() {
     '</div>'
   )
 }
-function info(t, source) {
+function info(t, source, system) {
   setPage('Topic')
   const subject = subjects.get(source)
   const back =
-    subject?.topics.includes(t) || source === 'all' ? '/' + source : ''
+    subject?.topics.includes(t) || source === 'all'
+      ? '/' + source + (system && t.systems.includes(system) ? '/' + system : '')
+      : ''
   content.innerHTML =
     '<a class="back" href="#dashboard' +
     esc(back) +
@@ -544,7 +581,19 @@ function info(t, source) {
     icon('left') +
     esc(back ? subject?.title || 'All topics' : 'All subjects') +
     '</a>' +
-    heading(t.title, fmt(t.count) + (t.count === 1 ? ' question' : ' questions')) +
+    heading(t.title, fmt(t.refs.length) + (t.refs.length === 1 ? ' question' : ' questions')) +
+    '<div class="topic-classification">' +
+    '<div><strong>Subjects</strong><div class="tags">' +
+    t.subjects.map((id) =>
+      '<a class="chip" href="#dashboard/' + esc(id) + '">' + esc(subjects.get(id).title) + '</a>',
+    ).join('') +
+    '</div></div><div><strong>Systems</strong><div class="tags">' +
+    t.systems.map((id) => {
+      const context = subject?.id || 'all'
+      return '<a class="chip" href="#dashboard/' + esc(context) + '/' + esc(id) + '">' +
+        esc(systems.get(id)) + '</a>'
+    }).join('') +
+    '</div></div></div>' +
     '<div class="setup-card"><h2 class="section-head">Choose a mode</h2>' +
     modes() +
     button('Start practice', 'start', 'primary') +
@@ -557,7 +606,7 @@ function info(t, source) {
 }
 function matchingTopics() {
   const term = $('pick-search')?.value.trim().toLowerCase() || ''
-  const available = subjects.get(builderSettings.subject)?.topics ?? topics
+  const available = topicsIn(builderSettings.subject, builderSettings.system)
   return available.filter((t) => t.title.toLowerCase().includes(term))
 }
 function picker() {
@@ -574,7 +623,7 @@ function picker() {
           '>' +
           esc(t.title) +
           ' <small class="dim">(' +
-          t.count +
+          t.refs.length +
           ')</small></label>',
       )
       .join('') || '<p class="hint">No matching topics.</p>'
@@ -607,6 +656,9 @@ function pickSummary() {
   $('num-q').value = Math.min(customCount, Math.max(1, count)) || 1
   $('start-custom').disabled = !count
 }
+function builderSystemControl() {
+  return selectControl('pick-system', 'System', systemOptions(builderSettings.subject), builderSettings.system)
+}
 function custom() {
   setPage('Custom practice')
   content.innerHTML =
@@ -621,6 +673,7 @@ function custom() {
       ],
       builderSettings.subject,
     ) +
+    '<div id="pick-system-field">' + builderSystemControl() + '</div>' +
     '<label for="pick-search">Topics</label><label class="searchbox">' +
     icon('search') +
     '<input type="search" id="pick-search" placeholder="Find topics to include"></label><div class="picklist" id="picks"></div><div class="tags" id="picked"></div><div class="row"><button type="button" class="btn" data-act="select-all">Select all matching topics</button><button type="button" class="plain" data-act="clear-topics">Clear selection</button></div></div><div class="field"><label for="num-q">Number of questions</label><input id="num-q" type="number" min="1" required> <span class="hint" id="available"></span></div></div>' +
@@ -1032,7 +1085,7 @@ async function startSession(customized = false) {
   if (customized) {
     const limit = Number($('num-q')?.value)
     if (!Number.isInteger(limit) || limit < 1 || !selectedTopics.size) return
-    refs = chooseRefs(matchingRefs(), limit)
+    refs = chooseRefs(matchingRefs(), limit).map(({ t, n }) => ({ t, n }))
     name =
       builderSettings.name.trim() ||
       (selectedTopics.size === 1
@@ -1042,10 +1095,10 @@ async function startSession(customized = false) {
     minutes = Number(builderSettings.duration) || refs.length + 10
   } else {
     if (!t) return
-    refs = t.ids.map((_, n) => ({ t: t.id, n }))
+    refs = t.refs
     name = t.title
     topic = t.id
-    minutes = t.minutes
+    minutes = t.minutes + t.refs.length - t.count
   }
   if (!refs.length) return
   selectionBusy = true
@@ -1088,11 +1141,12 @@ const qData = (a) => {
   return cache.get(r.t)?.questions[r.n]
 }
 function currentQKey(t, n) {
-  return db.questions.some((r) => r.t === t && r.n === n)
+  const id = questionId({ t, n })
+  return db.questions.some((r) => questionId(r) === id)
 }
 function toggleQ(t, n) {
   const on = currentQKey(t, n)
-  if (on) db.questions = db.questions.filter((r) => !(r.t === t && r.n === n))
+  if (on) db.questions = db.questions.filter((r) => questionId(r) !== questionId({ t, n }))
   else db.questions.push({ t, n, q: byID.get(t).ids[n] })
   save()
   return !on
@@ -1203,7 +1257,7 @@ function question(a, review = false) {
       '</strong><span>' + esc(clean(o.text)) + '</span></button>'
     return optionRow(a, label, html)
   }).join('')
-  const extra = show ? explanation(q, guidance) : ''
+  const extra = show ? explanation(q, guidance) + relatedTopicLinks(questionId(qRef(a))) : ''
   const last = a.at === a.refs.length - 1
   content.innerHTML =
     '<header class="session-header"><div class="session-brandbar">' +
@@ -1418,7 +1472,7 @@ function searchResults() {
             '<span>' +
             esc(t.title) +
             '<small>' +
-            t.count +
+            t.refs.length +
             ' questions</small></span></button>',
         )
         .join('') || '<p class="hint">No matching topics or question IDs.</p>'
@@ -1575,7 +1629,7 @@ async function openSingle(t, n) {
 function render() {
   const version = ++routeVersion
   closeMenu()
-  const [tab, id, source] = route().split('/')
+  const [tab, id, source, system] = route().split('/')
   const inSession = tab === 'session' || tab === 'review'
   document.body.classList.toggle('reading-session', inSession)
   if (!inSession) viewedQuestion = ''
@@ -1585,7 +1639,7 @@ function render() {
       return ref ? openSingle(ref.t, ref.n) : go('dashboard')
     }
     case 'dashboard':
-      return id ? browseTests(id) : dashboard()
+      return id ? browseTests(id, source) : dashboard()
     case 'custom':
       return custom()
     case 'bookmarks':
@@ -1595,7 +1649,7 @@ function render() {
     case 'data':
       return dataPage()
     case 'test':
-      return byID.has(id) ? info(byID.get(id), source) : go('dashboard')
+      return byID.has(id) ? info(byID.get(id), source, system) : go('dashboard')
     case 'session':
     case 'review':
       return showQuestion(currentA(), tab === 'review', version)
@@ -1815,7 +1869,7 @@ document.addEventListener('click', (e) => {
   }
   if (d.topic) {
     const source =
-      !dialog.open && route().startsWith('dashboard/') ? '/' + browseSubject : ''
+      !dialog.open && route().startsWith('dashboard/') ? route().slice('dashboard'.length) : ''
     if (dialog.open) dialog.close()
     mode = 'study'
     go('test/' + d.topic + source)
@@ -1895,7 +1949,18 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'pick-subject') {
     builderSettings.subject = e.target.value
+    if (!systemOptions(builderSettings.subject).some(([id]) => id === builderSettings.system))
+      builderSettings.system = ''
+    $('pick-system-field').innerHTML = builderSystemControl()
     picker()
+  }
+  if (e.target.id === 'pick-system') {
+    builderSettings.system = e.target.value
+    picker()
+  }
+  if (e.target.id === 'browse-system') {
+    const system = e.target.value
+    go('dashboard/' + browseSubject + (system ? '/' + system : ''))
   }
   if (e.target.id === 'history-filter') {
     builderSettings.history = e.target.value
@@ -2013,32 +2078,12 @@ async function init() {
     .forEach((el) => (el.innerHTML = icon(el.dataset.icon)))
   theme()
   try {
-    const [catalog, groups] = await Promise.all([
-      fetch('catalog.json'),
-      fetch('subjects.json'),
-    ])
-    if (!catalog.ok || !groups.ok) throw Error()
-    topics = await catalog.json()
-    byID = new Map(topics.map((t) => [t.id, t]))
-    subjects = new Map(
-      (await groups.json()).map((group) => {
-        const tests = group.topics.map((id) => byID.get(id)).filter(Boolean)
-        return [
-          group.id,
-          {
-            ...group,
-            topics: tests,
-            questionCount: tests.reduce((total, test) => total + test.count, 0),
-          },
-        ]
-      }),
+    const files = await Promise.all(
+      ['catalog.json', 'subjects.json', 'taxonomy.json'].map((name) => fetch(name)),
     )
-    for (const t of topics)
-      t.ids.forEach((id, n) => {
-        const k = id.toLowerCase()
-        if (!qindex.has(k)) qindex.set(k, [])
-        qindex.get(k).push({ t: t.id, n })
-      })
+    if (files.some((file) => !file.ok)) throw Error()
+    const [catalog, groups, taxonomy] = await Promise.all(files.map((file) => file.json()))
+    indexCatalog(catalog, groups, taxonomy)
     expire()
     render()
   } catch (e) {
@@ -2048,5 +2093,46 @@ async function init() {
       'book',
     )
   }
+}
+function indexCatalog(catalog, groups, taxonomy) {
+  topics = catalog
+  byID = new Map(topics.map((topic) => [topic.id, topic]))
+  systems = new Map(Object.entries(taxonomy.systems))
+  const canonical = new Map()
+  for (const topic of topics) {
+    topic.systems = taxonomy.topics[topic.id]
+    topic.subjects = []
+    topic.refs = topic.ids.map((id, n) => {
+      const ref = { t: topic.id, n }
+      if (!canonical.has(id)) canonical.set(id, ref)
+      return ref
+    })
+  }
+  for (const topic of topics) {
+    for (const id of taxonomy.relatedQuestions[topic.id] || []) {
+      const ref = canonical.get(id)
+      if (ref) topic.refs.push(ref)
+    }
+    for (const ref of topic.refs) {
+      const id = questionId(ref)
+      if (!questionTopics.has(id)) questionTopics.set(id, [])
+      questionTopics.get(id).push(topic)
+    }
+  }
+  for (const [id, ref] of canonical) {
+    const key = id.toLowerCase()
+    if (!qindex.has(key)) qindex.set(key, [])
+    qindex.get(key).push(ref)
+  }
+  subjects = new Map(
+    groups.map((group) => {
+      const scoped = taxonomy.subjects[group.id].map((id) => byID.get(id))
+      for (const topic of scoped) topic.subjects.push(group.id)
+      return [
+        group.id,
+        { ...group, topics: scoped, questionCount: distinctQuestionCount(scoped) },
+      ]
+    }),
+  )
 }
 init()
