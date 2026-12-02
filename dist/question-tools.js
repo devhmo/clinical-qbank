@@ -118,15 +118,37 @@ const labPanels = [
       ['Glucose, fasting', '64–100 mg/dL'],
     ],
   },
+  {
+    name: 'Arterial blood gas (ABG)',
+    source: 'https://medlineplus.gov/lab-tests/arterial-blood-gas-abg-test/',
+    ranges: [
+      ['pH', '7.35–7.45'],
+      ['PaCO₂', '35–45 mmHg'],
+      ['PaO₂', '75–100 mmHg'],
+      ['Bicarbonate (HCO₃⁻)', '22–26 mEq/L'],
+      ['Oxygen saturation', '95–100%'],
+    ],
+  },
 ]
 
 function showLabs() {
   modal('Lab reference', '<p class="hint">Common adult reference intervals. Use the range supplied in the question when available.</p>' +
-    labPanels.map(({ name, source, ranges }) =>
-      '<section class="lab-panel"><h3>' + esc(name) + '</h3><dl>' +
-      ranges.map(([test, range]) => '<div><dt>' + esc(test) + '</dt><dd>' + esc(range) + '</dd></div>').join('') +
-      '</dl><a target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">MedlinePlus reference</a></section>',
-    ).join(''))
+    '<label class="searchbox">' + icon('search') +
+    '<input type="search" id="lab-search" aria-label="Search lab values" placeholder="Search panels or lab values"></label>' +
+    '<div id="lab-results"></div>')
+  const search = $('lab-search')
+  function updateLabs() {
+    const term = search.value.trim().toLowerCase()
+    $('lab-results').innerHTML = labPanels.map(({ name, source, ranges }) => {
+      const matches = ranges.filter(([test]) => (name + ' ' + test).toLowerCase().includes(term))
+      if (!matches.length) return ''
+      return '<section class="lab-panel"><h3>' + esc(name) + '</h3><dl>' +
+        matches.map(([test, range]) => '<div><dt>' + esc(test) + '</dt><dd>' + esc(range) + '</dd></div>').join('') +
+        '</dl><a target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">MedlinePlus reference</a></section>'
+    }).join('') || '<p class="hint">No matching lab values.</p>'
+  }
+  search.addEventListener('input', updateLabs)
+  updateLabs()
 }
 
 function questionEditor(q, kind, section = '') {

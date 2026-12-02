@@ -62,7 +62,9 @@ const quizView = {
   tip: null,
   hideStats: false,
   hideTimer: false,
-  collapsed: new Set(),
+  reviewExpanded: null,
+  navigatorFilter: "all",
+  navigatorHidden: false,
 }
 let selectionBusy = false,
   toastTime
@@ -283,7 +285,7 @@ function closeMenu() {
   $('scrim').hidden = true
 }
 function modal(title, body) {
-  dialog.classList.remove('session-drawer')
+  dialog.classList.remove('session-drawer', 'study-pause', 'reader-font-panel')
   $('modal').innerHTML =
     '<div class="modal-head"><h2>' +
     esc(title) +
@@ -1109,6 +1111,8 @@ function score(a) {
 }
 function finish(a, at = Date.now()) {
   if (a.finished) return
+  if (activeStudyClock?.attempt === a) stopStudyClock(at)
+  delete a.pausedAt
   a.finished = at
   a.score = score(a)
   save()
@@ -1231,149 +1235,111 @@ function toggleQ(t, n) {
   save()
   return !on
 }
-function clockLabel(ms) {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
-}
-
-function showSessionMenu(a, mainMenu = false) {
-  if (!a) return
-  const answered = Object.keys(a.answers).length
-  const graded = a.finished || a.mode === 'study'
-  const rows = mainMenu ? '' : a.refs.map((ref, i) => {
-    const answer = a.answers[i]
-    const status = !answer ? 'Unanswered' : graded && answer.right !== null ?
-      (answer.right ? 'Correct' : 'Incorrect') : 'Answered'
-    const preview = clean(cache.get(ref.t)?.questions[ref.n]?.text || byID.get(ref.t).title)
-    return '<button class="drawer-question" data-jump="' + i + '"' +
-      (i === a.at ? ' aria-current="step"' : '') + '>' +
-      '<span class="drawer-status" data-status="' + status + '" aria-label="' + status + '">' +
-      (status === 'Correct' ? '✓' : status === 'Incorrect' ? '×' : answer ? '•' : '·') +
-      '</span><b>' + (i + 1) + '</b><span class="drawer-preview">' + esc(preview) + '</span>' +
-      (a.flags.includes(i) ? '<span aria-label="Marked">' + icon('flag') + '</span>' : '') + '</button>'
-  }).join('')
-  const links = [['dashboard','Dashboard'],['custom','Custom practice'],['results','Results'],
-    ['bookmarks','Bookmarks'],['data','My data']]
-  dialog.classList.add('session-drawer')
-  dialog.setAttribute('aria-label', 'Session navigation')
-  $('modal').innerHTML = '<header class="drawer-tabs"><button data-act="close" class="icon-button" aria-label="Close navigation">' +
-    icon('menu') + '</button><button data-act="session-main" aria-pressed="' + mainMenu + '">Main menu</button>' +
-    '<button data-act="palette" aria-pressed="' + !mainMenu + '">Questions</button></header>' +
-    '<h2>' + esc(a.name) + '</h2><div class="drawer-progress">' + answered + ' / ' + a.refs.length +
-    ' answered<progress value="' + answered + '" max="' + a.refs.length + '"></progress></div>' +
-    '<nav class="drawer-list" aria-label="' + (mainMenu ? 'Main menu' : 'Questions') + '">' +
-    (mainMenu ? links.map(([path,label]) => '<a href="#' + path + '">' + label + '</a>').join('') : rows) +
-    '</nav><footer class="drawer-clock">' + icon('clock') +
-    '<div><b id="session-elapsed"></b><small>Session</small></div>' +
-    '<div><b id="question-elapsed"></b><small>This visit</small></div></footer>'
-  updateDrawerClock(a)
-  if (!dialog.open) dialog.showModal()
-  const current = dialog.querySelector('[aria-current="step"]')
-  if (current) current.scrollIntoView({ block: 'nearest' })
-}
-function updateDrawerClock(a) {
-  if (!$('session-elapsed')) return
-  $('session-elapsed').textContent = clockLabel((a.finished || Date.now()) - a.start)
-  $('question-elapsed').textContent = clockLabel(Date.now() - questionOpenedAt)
-}
-// Keep exploration per session item while the runner is open. Only the first
-// study answer affects the score and reconstructs the initial reveal on reload.
-const studyChoices = new WeakMap()
-function choiceState(a, q) {
-  if (!studyChoices.has(a)) studyChoices.set(a, new Map())
-  const items = studyChoices.get(a)
-  if (!items.has(a.at)) {
-    const selected = a.answers[a.at]?.label
-    const revealed = new Set(selected ? [selected] : [])
-    const expanded = new Set(revealed)
-    if (correctLabels(q).includes(selected))
-      q.options.forEach(o => revealed.add(String(o.label)))
-    items.set(a.at, { revealed, expanded })
-  }
-  return items.get(a.at)
-}
-
 function optionRow(a, label, html) {
   const struck = a.eliminated?.[a.at]?.includes(label) || false
   const title = (struck ? 'Restore' : 'Strike out') + ' option ' + label
   return '<div class="choice-row' + (struck ? ' struck' : '') + '">' + html +
     '<button class="strike-choice" data-strike="' + esc(label) + '" aria-pressed="' + struck +
-    '" aria-label="' + esc(title) + '" title="' + esc(title) + '"><s>S</s></button></div>'
+    '" aria-label="' + esc(title) + '" title="' + esc(title) + '">' + icon('strike') + '</button></div>'
+}
+
+function readerTool(label, action, symbol, pressed) {
+  return '<button class="plain" data-act="' + action + '"' +
+    (pressed === undefined ? '' : ' aria-pressed="' + pressed + '"') +
+    '>' + (symbol ? icon(symbol) : '') + esc(label) + '</button>'
 }
 
 function question(a, review = false) {
-  const q = qData(a),
-    ans = a.answers[a.at],
-    labels = correctLabels(q),
-    flag = a.flags.includes(a.at)
-  const studyTools = review || a.mode === 'study'
-  const state = !review && studyTools ? choiceState(a, q) : null
-  const show = review || !!state && (labels.some(label => state.revealed.has(label)) ||
-    (!labels.length && q.options.every(o => state.revealed.has(String(o.label)))))
-  const guidance = studyTools ? questionGuidance(q) : null
-  const keyAvailable = studyTools && /class=["'][^"']*Highlight/i.test(q.raw_text || '')
-  const hasTimer = a.deadline && !a.finished
+  const q = qData(a)
+  const ans = a.answers[a.at]
+  const labels = correctLabels(q)
+  const study = a.mode === 'study'
+  const flag = a.flags.includes(a.at)
+  const state = !review && study ? choiceState(a, q) : null
+  const show = review || !!state && (state.shown || labels.some((label) => state.revealed.has(label)))
+  const guidance = review || study ? questionGuidance(q) : null
+  const keyAvailable = !!guidance && /class=["'][^"']*Highlight/i.test(q.raw_text || '')
   const note = db.notes.some((entry) => entry.q === q.id)
   const highlight = quizKeys ?? show
   const tipOpen = quizView.tip ?? show
   const activeQuestion = a.id + '/' + a.at
+  if (!review) trackStudyClock(a)
   if (viewedQuestion !== activeQuestion) {
     viewedQuestion = activeQuestion
-    questionOpenedAt = Date.now()
+    questionOpenedAt = studyElapsed(a)
   }
-  const tool = (label, action, symbol, pressed) =>
-    '<button class="plain" data-act="' + action + '"' +
-    (pressed === undefined ? '' : ' aria-pressed="' + pressed + '"') +
-    '>' + (symbol ? icon(symbol) : '') + esc(label) + '</button>'
-  const options = (q.options || []).map((o) => {
-    const label = String(o.label)
-    const chosen = ans?.label === label
-    if (review) return reviewOption(o, ans, labels, guidance, !quizView.collapsed.has(label))
+  if (review && !quizView.reviewExpanded)
+    quizView.reviewExpanded = new Set([...labels, ans?.label].filter(Boolean))
+
+  const options = q.options.map((option) => {
+    const label = String(option.label)
+    if (review) return reviewOption(option, ans, labels, guidance, quizView.reviewExpanded.has(label))
     if (state?.revealed.has(label))
-      return optionRow(a, label, reviewOption(o, ans, labels, guidance, state.expanded.has(label)))
+      return reviewOption(option, ans, labels, guidance, state.expanded.has(label))
+    const chosen = ans?.label === label
     const disabled = a.eliminated?.[a.at]?.includes(label)
     const html = '<button class="option' + (chosen ? ' chosen' : '') + '" data-option="' +
       esc(label) + '"' + (disabled ? ' disabled' : '') + ' aria-pressed="' + chosen + '"><strong>' + esc(label) +
-      '</strong><span>' + esc(clean(o.text)) + '</span></button>'
+      '</strong><span>' + esc(clean(option.text)) + '</span></button>'
     return optionRow(a, label, html)
   }).join('')
   const extra = show ? explanation(q, guidance) + relatedTopicLinks(questionId(qRef(a))) : ''
   const last = a.at === a.refs.length - 1
+  const role = review ? 'Answer review' : study ? 'Study mode' : 'Exam mode'
+  const status = questionStatus(a, a.at)
+  const displayStatus = status === 'Revealed' ? 'Answer revealed · no answer recorded' : status
+  const tool = readerTool
   content.innerHTML =
     '<header class="session-header"><div class="session-brandbar">' +
-    '<button id="question-menu-button" data-act="palette" aria-haspopup="dialog" aria-label="Open session navigation">' +
-    icon('menu') + '</button><b>Clinical QBank</b><span>' + (review ? 'Answer review' : a.mode === 'exam' ? 'Exam mode' : 'Study mode') +
-    '</span></div><button class="session-search" data-act="search">' + icon('search') + 'Search question bank</button></header>' +
-    '<article class="question-sheet"><header class="sheet-meta"><h1>' + esc(a.name) + '</h1><span>' +
-    (a.at + 1) + ' / ' + a.refs.length + '</span>' +
-    (hasTimer ? '<span id="countdown"' + (quizView.hideTimer ? ' hidden' : '') + '>' + esc(timerText(a)) + ' remaining</span>' +
-      tool(quizView.hideTimer ? 'Show timer' : 'Hide timer', 'toggle-timer') : '') +
-    '<button class="plain text-settings" aria-label="Text size" data-act="settings">ᴀA</button></header>' +
-    '<div class="stem">' + (q.raw_text ? rich(q.raw_text, highlight && keyAvailable) : esc(clean(q.text))) +
+    '<button class="icon-button" data-act="session-main" aria-haspopup="dialog" aria-label="Session menu">' +
+    icon('menu') + '</button><b>Clinical QBank</b><span class="session-mode">' + role +
+    '</span><button class="session-search plain" data-act="search">' + icon('search') + 'Search bank</button></div></header>' +
+    '<div class="reader-layout' + (quizView.navigatorHidden ? ' reader-nav-hidden' : '') + '">' +
+    readerNavigator(a) + '<div class="reader-main">' +
+    '<header class="reader-context"><div class="reader-title"><p>' + esc(a.name) + '</p>' +
+    '<h1 tabindex="-1" id="question-heading">Question ' + (a.at + 1) + ' of ' + fmt(a.refs.length) +
+    '</h1><span class="reader-status" data-status="' + status + '" aria-live="polite">' +
+    esc(displayStatus) + (flag ? ' · Marked' : '') + '</span></div>' +
+    '<div class="reader-controls">' + tool('Questions', 'reader-questions', 'list') +
+    readerTimer(a, tool) + tool('Text size', 'reader-font', 'text') +
+    '</div></header>' +
+    '<article class="question-sheet" aria-label="Question and answer options"><div class="stem">' +
+    (q.raw_text ? rich(q.raw_text, highlight && keyAvailable) : esc(clean(q.text))) +
     '</div>' + media(q.question_images, 'Question image') +
     '<div class="question-tools" role="group" aria-label="Question tools"><div>' +
     (keyAvailable ? tool('Key info', 'keys', 'list', highlight) : '') +
     (guidance?.tip ? tool('Attending tip', 'tip', 'bulb', tipOpen) : '') +
     tool('Labs', 'labs', 'clipboard') + '</div><div>' +
     tool(note ? 'Edit notes' : 'Add notes', 'notes', 'file') + tool('Mark', 'flag', 'flag', flag) +
-    (show && labels.length ? tool('Get Anki card', 'anki', 'layers') : '') +
-    '<button class="plain overflow-tools" aria-label="More actions" data-act="question-menu">···</button></div></div>' +
+    (show && labels.length ? tool('Export Anki card', 'anki', 'layers') : '') +
+    '<button class="plain overflow-tools" aria-label="More actions" aria-haspopup="dialog" data-act="question-menu">' +
+    icon('more') + '</button></div></div>' +
     (guidance?.tip ? '<section class="attending-tip" id="attending-tip" aria-label="Attending tip"' +
-      (tipOpen ? '' : ' hidden') + '>' + icon('steth') + '<div class="rich">' +
+      (tipOpen ? '' : ' hidden') + '>' + icon('bulb') + '<div class="rich">' +
       guidance.tip + '</div><div class="feedback-row"><button class="plain" data-feedback="tip">' + icon('feedback') + 'Give feedback</button></div></section>' : '') +
-    '<div class="options">' + options + '</div>' +
-    (extra ? '<div class="question-extra">' + extra + '</div>' : '') + '</article>' +
+    '<div class="options" role="group" aria-label="Answer options">' + options + '</div>' +
     '<div class="review-tools" role="group" aria-label="Review tools">' +
     (state && labels.length && !show ? tool('Show answer', 'show-answer', 'eye') : '') +
-    (show && (review || state) ? '<button class="plain" id="toggle-explanations" data-act="toggle-explanations">Hide all explanations</button>' : '') +
-    (!a.finished && ans ? tool('Reset question', 'reset-question', 'history') : '') +
-    (show && guidance.rates ? tool(quizView.hideStats ? 'Show stats' : 'Hide stats', 'toggle-stats', 'eye') : '') + '</div>' +
+    (show ? '<button class="plain" id="toggle-explanations" data-act="toggle-explanations">Show all explanations</button>' : '') +
+    (!a.finished && (ans || state?.shown || a.eliminated?.[a.at]?.length)
+      ? tool('Reset question', 'reset-question', 'history') : '') +
+    (show && guidance.rates ? tool(quizView.hideStats ? 'Show stats' : 'Hide stats', 'toggle-stats', 'chart') : '') + '</div>' +
+    (extra ? '<section class="question-extra" aria-label="Additional explanation">' + extra + '</section>' : '') +
+    '</article></div></div>' +
     '<nav class="session-footer" aria-label="Question navigation">' +
     button(review ? 'Exit review' : 'Exit session', review ? 'summary' : 'dashboard') +
-    '<button data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' + icon('left') + 'Previous</button>' +
+    '<div><button class="btn" data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' +
+    icon('left') + 'Previous</button>' +
     (last ? button('See analysis', review ? 'summary' : 'finish', 'advance')
-      : '<button class="advance" data-jump="' + (a.at + 1) + '">Next ' + icon('right') + '</button>') + '</nav>'
+      : '<button class="btn advance" data-jump="' + (a.at + 1) + '">Next ' + icon('right') + '</button>') + '</div></nav>'
   updateExplanationToggle()
+  updateReaderClocks(a)
+  const rail = content.querySelector('.reader-navigator')
+  filterQuestionRows(rail)
+  const current = rail.querySelector('[aria-current="step"]:not([hidden])')
+  if (current && current.offsetTop > rail.scrollTop + rail.clientHeight - 60)
+    rail.scrollTop = current.offsetTop - 120
+  if (a.pausedAt && !dialog.open) pauseDialog()
 }
 function updateExplanationToggle() {
   const tool = $('toggle-explanations')
@@ -1383,7 +1349,7 @@ function updateExplanationToggle() {
 function resetQuestionView() {
   quizKeys = null
   quizView.tip = null
-  quizView.collapsed.clear()
+  quizView.reviewExpanded = null
 }
 async function showQuestion(a, review, version) {
   if (!a) return go('results')
@@ -1396,7 +1362,11 @@ async function showQuestion(a, review, version) {
       '<div class="panel" role="status">Loading questions…</div>'
   try {
     await loadTest(r.t)
-    if (version === routeVersion) question(a, review)
+    if (version === routeVersion) {
+      question(a, review)
+      const next = a.refs[a.at + 1]
+      if (next && next.t !== r.t) loadTest(next.t).catch(() => {})
+    }
   } catch (e) {
     if (version === routeVersion)
       content.innerHTML =
@@ -1407,44 +1377,49 @@ async function showQuestion(a, review, version) {
         '</div>'
   }
 }
-function choose(label, showAnswer = false) {
+function choose(label) {
   const a = currentA()
-  if (!a || a.finished || !route().startsWith('session/')) return
+  if (!a || a.finished || a.pausedAt || !route().startsWith('session/')) return
   expire()
   if (a.finished) return
   const q = qData(a)
-  if (!q || !q.options.some(o => String(o.label) === label)) return
-  if (!showAnswer && a.eliminated?.[a.at]?.includes(label)) return
+  if (!q?.options.some((option) => String(option.label) === label)) return
   const labels = correctLabels(q)
-  if (a.mode === 'study') {
-    const state = choiceState(a, q)
-    if (state.revealed.has(label)) {
-      if (state.expanded.has(label)) state.expanded.delete(label)
-      else state.expanded.add(label)
-    } else {
-      state.revealed.add(label)
-      state.expanded.add(label)
-      if (labels.includes(label)) q.options.forEach(o => state.revealed.add(String(o.label)))
-    }
+  const state = a.mode === 'study' ? choiceState(a, q) : null
+  if (state?.revealed.has(label)) {
+    const detail = content.querySelector('details[data-rationale="' + CSS.escape(label) + '"]')
+    if (detail) detail.open = !detail.open
+    return
   }
-  if (a.mode === 'exam' || !a.answers[a.at]) {
+  if (a.eliminated?.[a.at]?.includes(label)) return
+  if (state) {
+    state.revealed.add(label)
+    state.expanded.add(label)
+    if (labels.includes(label))
+      for (const option of q.options) state.revealed.add(String(option.label))
+    saveChoiceState(a, state)
+  }
+  if (!state || !a.answers[a.at])
     a.answers[a.at] = { label, at: Date.now(), right: labels.length ? labels.includes(label) : null }
-    save()
-  }
+  save()
   question(a)
+  const selector = state ? 'details[data-rationale="' + CSS.escape(label) + '"] summary'
+    : 'button[data-option="' + CSS.escape(label) + '"]'
+  content.querySelector(selector)?.focus({ preventScroll: true })
 }
 function toggleStrike(label) {
   const a = currentA()
-  if (!a || a.finished || !qData(a)?.options.some(o => String(o.label) === label)) return
+  if (!a || a.finished || a.pausedAt || !qData(a)?.options.some(o => String(o.label) === label)) return
   a.eliminated ??= {}
   const current = a.eliminated[a.at] || []
   a.eliminated[a.at] = current.includes(label) ? current.filter(id => id !== label) : [...current, label]
   save()
   question(a)
+  content.querySelector('[data-strike="' + CSS.escape(label) + '"]')?.focus({ preventScroll: true })
 }
 function jump(n) {
   const a = currentA()
-  if (!a || n < 0 || n >= a.refs.length) return
+  if (!a || a.pausedAt || n < 0 || n >= a.refs.length) return
   if (dialog.open) dialog.close()
   a.at = n
   resetQuestionView()
@@ -1476,6 +1451,9 @@ function summary(a) {
   if (!a || !a.finished) return go('results')
   setPage('Test result')
   const s = a.score
+  const revealed = Object.entries(a.studyReview || {}).filter(([index, state]) =>
+    state.shown && !a.answers[index],
+  ).length
   content.innerHTML =
     heading(a.name, 'Completed ' + new Date(a.finished).toLocaleString()) +
     '<section class="panel"><div class="eyebrow">Test result</div><div class="score">' +
@@ -1488,11 +1466,21 @@ function summary(a) {
     tag(s.right + ' correct', 'checkcircle') +
     tag(s.wrong + ' incorrect', 'x') +
     tag(s.blank + ' unanswered', 'file') +
+    (revealed ? tag(revealed + ' revealed without answering', 'eye') : '') +
     (s.ungraded ? tag(s.ungraded + ' ungraded', 'file') : '') +
     '</div><div class="actions">' +
     button('Review answers', 'review', 'primary', 'book') +
     button('All results', 'results') +
     '</div></section>'
+}
+function readerFont() {
+  modal('Text size', '<div class="settings-line"><strong>Question text</strong>' +
+    '<div class="number-actions">' +
+    '<button class="btn" aria-label="Decrease font size" data-act="smaller">A−</button>' +
+    '<button class="btn" aria-label="Reset font size" data-act="reset-size">' + db.scale + '%</button>' +
+    '<button class="btn" aria-label="Increase font size" data-act="larger">A+</button>' +
+    '</div></div>')
+  dialog.classList.add('reader-font-panel')
 }
 function settings() {
   modal(
@@ -1641,6 +1629,18 @@ function validBackup(raw) {
           Array.isArray(ids) && ids.every(id => typeof id === 'string')))
         throw Error('Invalid eliminated choices.')
     }
+    if (a.studyReview !== undefined) {
+      if (!a.studyReview || typeof a.studyReview !== 'object' || Array.isArray(a.studyReview) ||
+        !Object.entries(a.studyReview).every(([i, state]) =>
+          /^\d+$/.test(i) && Number(i) < a.refs.length && state &&
+          typeof state.shown === 'boolean' &&
+          [state.revealed, state.expanded].every((labels) =>
+            Array.isArray(labels) && labels.every((label) => typeof label === 'string'))))
+        throw Error('Invalid study review state.')
+    }
+    if ((a.pausedAt !== undefined && (a.mode !== 'study' || !Number.isFinite(a.pausedAt))) ||
+      (a.studyMs !== undefined && (!Number.isFinite(a.studyMs) || a.studyMs < 0)))
+      throw Error('Invalid timer state.')
     if (a.finished) a.score = score(a)
   }
   return {
@@ -1712,7 +1712,12 @@ function render() {
   const [tab, id, source, system] = route().split('/')
   const inSession = tab === 'session' || tab === 'review'
   document.body.classList.toggle('reading-session', inSession)
-  if (!inSession) viewedQuestion = ''
+  if (activeStudyClock && (tab !== 'session' || activeStudyClock.attempt.id !== id))
+    stopStudyClock()
+  if (!inSession) {
+    viewedQuestion = ''
+    quizView.navigatorFilter = 'all'
+  }
   switch (tab) {
     case 'question': {
       const ref = qindex.get(id?.toLowerCase())?.[0]
@@ -1766,6 +1771,8 @@ function action(type) {
       return custom()
     case 'settings':
       return settings()
+    case 'reader-font':
+      return readerFont()
     case 'theme':
       db.theme = db.theme === 'dark' ? 'light' : 'dark'
       save()
@@ -1781,6 +1788,11 @@ function action(type) {
           : Math.max(85, Math.min(130, db.scale + (type === 'larger' ? 5 : -5)))
       save()
       theme()
+      if (dialog.classList.contains('reader-font-panel')) {
+        readerFont()
+        dialog.querySelector('[data-act="' + type + '"]')?.focus()
+        return
+      }
       return settings()
     case 'start':
       return startSession(false)
@@ -1832,7 +1844,8 @@ function action(type) {
       if (a && qData(a)) questionEditor(qData(a), 'note')
       return
     case 'anki':
-      if (a && qData(a) && (a.finished || (a.mode === 'study' && a.answers[a.at])))
+      if (a && qData(a) && (a.finished || (a.mode === 'study' &&
+        (a.answers[a.at] || a.studyReview?.[a.at]?.shown))))
         exportAnki(qData(a))
       return
     case 'question-menu':
@@ -1840,6 +1853,7 @@ function action(type) {
         modal('Question actions', '<p class="hint">Question ID · ' +
           esc(qData(a).id) + '</p><div class="modal-actions">' +
           button(currentQKey(qRef(a).t, qRef(a).n) ? 'Remove bookmark' : 'Bookmark', 'qmark') +
+          button('Share question', 'share-question') +
           (!a.finished ? button('Finish session', 'finish') : '') +
           button('Copy question ID', 'copy-qid') +
           '<button class="btn" data-feedback="">Give feedback</button>' +
@@ -1852,10 +1866,23 @@ function action(type) {
           .catch(() => notice('Select the question ID to copy it.'))
       else notice('Select the question ID to copy it.')
       return
+    case 'share-question':
+      if (a && qData(a)) shareQuestion(qData(a))
+      return
+    case 'copy-question-link': {
+      const field = $('share-url')
+      if (!field) return
+      field.select()
+      navigator.clipboard?.writeText(field.value)
+        .then(() => notice('Question link copied'))
+        .catch(() => notice('Copy the selected link.'))
+      return
+    }
     case 'show-answer':
-      if (a?.mode === 'study' && !a.finished) {
-        const correct = correctLabels(qData(a))[0]
-        if (correct) choose(correct, true)
+      if (a?.mode === 'study' && !a.finished && !a.pausedAt && qData(a)) {
+        revealStudyAnswer(a, qData(a))
+        question(a)
+        $('toggle-explanations')?.focus({ preventScroll: true })
       }
       return
     case 'toggle-explanations': {
@@ -1863,7 +1890,8 @@ function action(type) {
       if (a?.mode === 'study' && !a.finished) {
         const state = choiceState(a, qData(a))
         state.expanded = show ? new Set(state.revealed) : new Set()
-        return question(a)
+        saveChoiceState(a, state)
+        save()
       }
       content.querySelectorAll('details[data-rationale]').forEach((detail) => {
         detail.open = show
@@ -1874,18 +1902,46 @@ function action(type) {
     case 'toggle-stats':
       quizView.hideStats = !quizView.hideStats
       content.querySelectorAll('.answer-rate').forEach((rate) => { rate.hidden = quizView.hideStats })
-      content.querySelector('[data-act="toggle-stats"]').textContent =
-        quizView.hideStats ? 'Show stats' : 'Hide stats'
+      content.querySelector('[data-act="toggle-stats"]').innerHTML = icon('chart') +
+        (quizView.hideStats ? 'Show stats' : 'Hide stats')
       return
     case 'toggle-timer':
       quizView.hideTimer = !quizView.hideTimer
-      $('countdown').hidden = quizView.hideTimer
-      content.querySelector('[data-act="toggle-timer"]').textContent =
-        quizView.hideTimer ? 'Show timer' : 'Hide timer'
+      if (a && qData(a)) {
+        question(a)
+        content.querySelector('[data-act="toggle-timer"]')?.focus({ preventScroll: true })
+      }
+      return
+    case 'pause-study':
+      if (a?.mode === 'study' && !a.finished) {
+        setStudyPaused(a, true)
+        updateReaderClocks(a)
+        pauseDialog()
+      }
+      return
+    case 'resume-study':
+      if (a?.mode === 'study' && a.pausedAt) {
+        setStudyPaused(a, false)
+        trackStudyClock(a)
+        dialog.close()
+        updateReaderClocks(a)
+        content.querySelector('[data-act="pause-study"]')?.focus({ preventScroll: true })
+      }
+      return
+    case 'reader-questions':
+      if (window.matchMedia('(min-width: 940px)').matches && quizView.navigatorHidden) {
+        quizView.navigatorHidden = false
+        content.querySelector('.reader-layout')?.classList.remove('reader-nav-hidden')
+      } else showSessionMenu(a)
+      return
+    case 'toggle-reader-nav':
+      quizView.navigatorHidden = !quizView.navigatorHidden
+      content.querySelector('.reader-layout')?.classList.toggle('reader-nav-hidden', quizView.navigatorHidden)
+      content.querySelector('[data-act="reader-questions"]')?.focus({ preventScroll: true })
       return
     case 'reset-question':
       if (a && !a.finished)
-        modal('Reset this question?', '<p>Your answer and revealed explanations will be cleared.</p><div class="modal-actions">' +
+        modal('Reset this question?', '<p>Clear your answer, revealed explanations, and crossed-out options for this question.</p><div class="modal-actions">' +
           button('Cancel', 'close') + button('Reset question', 'confirm-question-reset', 'primary') + '</div>')
       return
     case 'confirm-question-reset':
@@ -1893,7 +1949,8 @@ function action(type) {
       expire()
       if (a && !a.finished && route().startsWith('session/')) {
         delete a.answers[a.at]
-        studyChoices.get(a)?.delete(a.at)
+        if (a.studyReview) delete a.studyReview[a.at]
+        if (a.eliminated) delete a.eliminated[a.at]
         resetQuestionView()
         save()
         render()
@@ -1935,10 +1992,6 @@ document.addEventListener('click', (e) => {
     if (selection && !selection.isCollapsed && selection.toString().length) {
       e.preventDefault()
       return
-    }
-    if (target.matches('summary') && route().startsWith('session/')) {
-      e.preventDefault()
-      return choose(target.parentElement.dataset.rationale)
     }
   }
   const b = e.target.closest('button')
@@ -2034,6 +2087,14 @@ document.addEventListener('input', (e) => {
     customCount = Math.max(1, Number(e.target.value) || 1)
 })
 document.addEventListener('change', (e) => {
+  if (['rail-question-filter', 'drawer-question-filter'].includes(e.target.id)) {
+    quizView.navigatorFilter = e.target.value
+    for (const id of ['rail-question-filter', 'drawer-question-filter']) {
+      if ($(id)) $(id).value = e.target.value
+    }
+    filterQuestionRows(content.querySelector('.reader-navigator'))
+    filterQuestionRows(dialog)
+  }
   if (e.target.id === 'pick-subject') {
     builderSettings.subject = e.target.value
     builderSettings.category = ''
@@ -2086,9 +2147,21 @@ document.addEventListener('submit', (e) => {
 })
 content.addEventListener('toggle', (e) => {
   const label = e.target.dataset?.rationale
-  if (!label || !content.contains(e.target) || !route().startsWith('review/')) return
-  if (e.target.open) quizView.collapsed.delete(label)
-  else quizView.collapsed.add(label)
+  if (!label || !content.contains(e.target)) return
+  const a = currentA()
+  if (!a || !qData(a)) return
+  if (route().startsWith('review/')) {
+    if (e.target.open) quizView.reviewExpanded.add(label)
+    else quizView.reviewExpanded.delete(label)
+  } else if (a.mode === 'study' && !a.finished) {
+    const state = choiceState(a, qData(a))
+    if (state.expanded.has(label) !== e.target.open) {
+      if (e.target.open) state.expanded.add(label)
+      else state.expanded.delete(label)
+      saveChoiceState(a, state)
+      save()
+    }
+  }
   updateExplanationToggle()
 }, true)
 document.addEventListener('keydown', (e) => {
@@ -2138,13 +2211,22 @@ window.addEventListener('storage', (event) => {
       version: 1,
       data: JSON.parse(event.newValue),
     })
+    if (activeStudyClock) {
+      const synced = currentA()
+      if (synced?.id === activeStudyClock.attempt.id && !synced.pausedAt && !synced.finished)
+        activeStudyClock.attempt = synced
+      else activeStudyClock = null
+    }
     expire()
     if (!dialog.open) render()
   } catch {}
 })
 $('scrim').addEventListener('click', closeMenu)
 dialog.addEventListener('click', (e) => {
-  if (e.target === dialog) dialog.close()
+  if (e.target === dialog && !dialog.classList.contains('study-pause')) dialog.close()
+})
+dialog.addEventListener('cancel', (e) => {
+  if (dialog.classList.contains('study-pause')) e.preventDefault()
 })
 dialog.addEventListener('close', () => {
   restoreCandidate = null
@@ -2158,13 +2240,16 @@ window.addEventListener('hashchange', () => {
 function tick() {
   expire()
   const a = currentA()
-  if (dialog.open && a && dialog.classList.contains('session-drawer')) updateDrawerClock(a)
-  if (a?.deadline && !a.finished && $('countdown'))
-    $('countdown').textContent = timerText(a) + ' remaining'
+  if (a) updateReaderClocks(a)
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) tick()
+  if (document.hidden) stopStudyClock()
+  else {
+    if (route().startsWith('session/')) trackStudyClock(currentA())
+    tick()
+  }
 })
+window.addEventListener('pagehide', () => stopStudyClock())
 setInterval(tick, 1000)
 async function init() {
   document

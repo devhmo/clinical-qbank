@@ -1,4 +1,8 @@
 const paths = {
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  pause: '<path d="M9 5v14M15 5v14"/>',
+  text: '<path d="M4 5h16M12 5v14M9 19h6M4 5v3m16-3v3"/>',
+  strike: '<path d="M4 12h16M8 8a3 3 0 0 1 3-3h2a3 3 0 0 1 3 3M8 16a3 3 0 0 0 3 3h2a3 3 0 0 0 3-3"/>',
   feedback: '<path d="M21 11a8.5 8.5 0 0 1-9 8.5 11 11 0 0 1-4-.7L3 20l1.3-4A8.2 8.2 0 0 1 3 11a9 9 0 0 1 18 0z"/>',
   dashboard:
     '<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>',
