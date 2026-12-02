@@ -1,5 +1,80 @@
 'use strict'
 
+const readerFontMin = 85
+const readerFontMax = 130
+const readerFontStep = 5
+
+function normalizeReaderFont(value) {
+  return Number.isFinite(value)
+    ? Math.max(readerFontMin, Math.min(readerFontMax, Math.round(value / readerFontStep) * readerFontStep))
+    : 100
+}
+
+function readerFontControl() {
+  return '<div class="reader-font-control">' +
+    '<button type="button" class="plain text-settings" id="reader-font-button" data-act="reader-font" ' +
+    'aria-label="Change font size" aria-controls="reader-font-popover" aria-expanded="false" title="Change font size">ᴀA</button>' +
+    '<div class="reader-font-popover" id="reader-font-popover" role="group" aria-label="Font size" hidden>' +
+    '<button type="button" data-font-size="smaller" aria-label="Decrease font size" title="Decrease font size">−</button>' +
+    '<button type="button" data-font-size="reset" aria-label="Reset font size" title="Reset font size">ᴀA</button>' +
+    '<button type="button" data-font-size="larger" aria-label="Increase font size" title="Increase font size">+</button>' +
+    '<span class="sr" id="reader-font-status" role="status"></span></div></div>'
+}
+
+function updateReaderFont() {
+  const scale = normalizeReaderFont(db.readerScale)
+  const popover = $('reader-font-popover')
+  if (!popover) return
+  popover.closest('.question-sheet').style.setProperty('--reader-font-scale', scale / 100)
+  popover.querySelector('[data-font-size="smaller"]').disabled = scale === readerFontMin
+  popover.querySelector('[data-font-size="larger"]').disabled = scale === readerFontMax
+  popover.querySelector('[data-font-size="reset"]').disabled = scale === 100
+  $('reader-font-status').textContent = 'Font size ' + scale + '%'
+}
+
+function setReaderFontSize(action) {
+  const scale = normalizeReaderFont(db.readerScale)
+  db.readerScale = normalizeReaderFont(action === 'reset' ? 100 :
+    scale + (action === 'larger' ? readerFontStep : -readerFontStep))
+  updateReaderFont()
+  save()
+  const popover = $('reader-font-popover')
+  if (popover.contains(document.activeElement) && document.activeElement.disabled)
+    popover.querySelector('button:not(:disabled)')?.focus()
+}
+
+function toggleReaderFont(open, restoreFocus = false) {
+  const popover = $('reader-font-popover')
+  if (!popover) return
+  const trigger = $('reader-font-button')
+  popover.hidden = !open
+  trigger.setAttribute('aria-expanded', open)
+  if (open) popover.querySelector('button:not(:disabled)')?.focus()
+  else if (restoreFocus) trigger.focus()
+}
+
+const questionPreviewLimit = 96
+
+function questionExcerpt(question) {
+  const text = clean(question?.text).replace(/\s+/g, ' ').trim()
+  if (text.length <= questionPreviewLimit) return text
+  return text.slice(0, questionPreviewLimit).replace(/\s+\S*$/, '').trimEnd() + '…'
+}
+
+function rememberQuestionPreview(attempt, question) {
+  attempt.questionPreviews ??= {}
+  if (Object.hasOwn(attempt.questionPreviews, attempt.at)) return
+  attempt.questionPreviews[attempt.at] = questionExcerpt(question)
+  save()
+}
+
+function visitedQuestionPreview(attempt, ref, index) {
+  if (Object.hasOwn(attempt.questionPreviews || {}, index)) return attempt.questionPreviews[index]
+  const previouslyOpened = attempt.answers[index] || attempt.studyReview?.[index] ||
+    attempt.eliminated?.[index]?.length || attempt.flags.includes(index)
+  return previouslyOpened ? questionExcerpt(cache.get(ref.t)?.questions[ref.n]) : ''
+}
+
 function clockLabel(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000))
   return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0')
@@ -96,14 +171,17 @@ function questionRows(attempt, id) {
     const status = questionStatus(attempt, index)
     const symbol = { Correct: '✓', Incorrect: '×', Revealed: '◉', Answered: '•', Unanswered: '·' }[status]
     const marked = attempt.flags.includes(index)
-    const preview = clean(cache.get(ref.t)?.questions[ref.n]?.text || byID.get(ref.t).title)
+    const preview = visitedQuestionPreview(attempt, ref, index)
+    const label = 'Question ' + (index + 1)
     return '<button class="drawer-question" data-jump="' + index + '"' +
       ' data-question-state="' + status + '" data-question-marked="' + marked + '"' +
-      ' aria-label="Question ' + (index + 1) + ' · ' + status + (marked ? ' · Marked' : '') + '"' +
+      ' aria-label="' + label + (preview ? ' · ' + esc(preview) : '') +
+      ' · ' + status + (marked ? ' · Marked' : '') + '"' +
       (index === attempt.at ? ' aria-current="step"' : '') + '>' +
       '<span class="drawer-status" data-status="' + status + '" aria-hidden="true">' +
-      symbol + '</span><b>' + (index + 1) + '</b><span class="drawer-preview">' +
-      esc(preview) + '</span>' +
+      symbol + '</span>' +
+      (preview ? '<b>' + (index + 1) + '</b><span class="drawer-preview">' + esc(preview) + '</span>'
+        : '<span class="drawer-preview">' + label + '</span>') +
       (marked ? '<span aria-hidden="true">' + icon('flag') + '</span>' : '') + '</button>'
   }).join('')
   return selectControl(id, 'Filter questions', [

@@ -23,6 +23,7 @@ const blank = () => ({
   feedback: [],
   theme: 'light',
   scale: 100,
+  readerScale: 100,
   layout: 'grid',
 })
 let db
@@ -1292,7 +1293,7 @@ function question(a, review = false) {
     (a.at + 1) + ' / ' + a.refs.length + '</span>' +
     (hasTimer ? '<span id="countdown"' + (quizView.hideTimer ? ' hidden' : '') + '>' + esc(timerText(a)) + ' remaining</span>' +
       tool(quizView.hideTimer ? 'Show timer' : 'Hide timer', 'toggle-timer') : '') +
-    '<button class="plain text-settings" aria-label="Text size" data-act="settings">ᴀA</button></header>' +
+    readerFontControl() + '</header>' +
     '<div class="stem">' + (q.raw_text ? rich(q.raw_text, highlight && keyAvailable) : esc(clean(q.text))) +
     '</div>' + media(q.question_images, 'Question image') +
     '<div class="question-tools" role="group" aria-label="Question tools"><div>' +
@@ -1318,6 +1319,8 @@ function question(a, review = false) {
     (last ? button('See analysis', review ? 'summary' : 'finish', 'advance')
       : '<button class="advance" data-jump="' + (a.at + 1) + '">Next ' + icon('right') + '</button>') + '</nav>'
   updateExplanationToggle()
+  updateReaderFont()
+  rememberQuestionPreview(a, q)
   if (a.pausedAt && !dialog.open) pauseDialog()
 }
 function updateExplanationToggle() {
@@ -1608,6 +1611,12 @@ function validBackup(raw) {
             Array.isArray(labels) && labels.every((label) => typeof label === 'string'))))
         throw Error('Invalid study review state.')
     }
+    if (a.questionPreviews !== undefined &&
+      (!a.questionPreviews || typeof a.questionPreviews !== 'object' || Array.isArray(a.questionPreviews) ||
+        !Object.entries(a.questionPreviews).every(([i, value]) =>
+          /^\d+$/.test(i) && Number(i) < a.refs.length &&
+          typeof value === 'string' && value.length <= questionPreviewLimit + 1)))
+      throw Error('Invalid question previews.')
     if ((a.pausedAt !== undefined && (a.mode !== 'study' || !Number.isFinite(a.pausedAt))) ||
       (a.studyMs !== undefined && (!Number.isFinite(a.studyMs) || a.studyMs < 0)))
       throw Error('Invalid timer state.')
@@ -1628,6 +1637,7 @@ function validBackup(raw) {
     ) : [],
     theme: d.theme === 'dark' ? 'dark' : 'light',
     layout: d.layout === 'list' ? 'list' : 'grid',
+    readerScale: normalizeReaderFont(d.readerScale),
     scale: Number.isFinite(d.scale)
       ? Math.max(85, Math.min(130, d.scale))
       : 100,
@@ -1741,6 +1751,8 @@ function action(type) {
       return custom()
     case 'settings':
       return settings()
+    case 'reader-font':
+      return toggleReaderFont($('reader-font-popover')?.hidden)
     case 'theme':
       db.theme = db.theme === 'dark' ? 'light' : 'dark'
       save()
@@ -1939,6 +1951,7 @@ function action(type) {
   }
 }
 document.addEventListener('click', (e) => {
+  if (!e.target.closest('.reader-font-control')) toggleReaderFont(false)
   const target = e.target.closest('summary.answer-summary,button[data-option]')
   if (target) {
     const selection = window.getSelection()
@@ -1955,6 +1968,7 @@ document.addEventListener('click', (e) => {
     return
   }
   const d = b.dataset
+  if (d.fontSize) return setReaderFontSize(d.fontSize)
   if (d.feedback !== undefined) {
     const a = currentA()
     if (a && qData(a)) questionEditor(qData(a), 'feedback', d.feedback)
@@ -2119,10 +2133,17 @@ document.addEventListener('keydown', (e) => {
     if (topics.length) searchDialog()
     return
   }
-  if (e.key === 'Escape') closeMenu()
+  if (e.key === 'Escape') {
+    if ($('reader-font-popover') && !$('reader-font-popover').hidden) {
+      e.preventDefault()
+      toggleReaderFont(false, true)
+      return
+    }
+    closeMenu()
+  }
   if (
     dialog.open ||
-    e.target.closest('input,select,textarea,[contenteditable=true]') ||
+    e.target.closest('input,select,textarea,[contenteditable=true],.reader-font-control') ||
     e.metaKey ||
     e.ctrlKey ||
     e.altKey
