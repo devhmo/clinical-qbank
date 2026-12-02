@@ -128,23 +128,12 @@ function filterQuestionRows(container) {
   if (empty) empty.hidden = visible > 0
 }
 
-function readerNavigator(attempt) {
-  const answered = Object.keys(attempt.answers).length
-  return '<aside class="reader-navigator" aria-label="Session navigator">' +
-    '<div class="navigator-top"><h2>Questions</h2>' +
-    '<button class="icon-button" data-act="toggle-reader-nav" aria-label="Collapse question list">' +
-    icon('panel') + '</button></div><div class="drawer-progress">' +
-    answered + ' of ' + fmt(attempt.refs.length) + ' answered' +
-    '<progress aria-label="Session progress" value="' + answered + '" max="' + attempt.refs.length +
-    '"></progress></div>' + questionRows(attempt, 'rail-question-filter') + '</aside>'
-}
-
 function showSessionMenu(attempt, mainMenu = false) {
   if (!attempt) return
   const answered = Object.keys(attempt.answers).length
   const links = [['dashboard', 'Dashboard'], ['library', 'Library'], ['custom', 'Custom practice'],
     ['results', 'Results'], ['bookmarks', 'Bookmarks'], ['data', 'My data']]
-  dialog.classList.remove('study-pause', 'reader-font-panel')
+  dialog.classList.remove('study-pause')
   dialog.classList.add('session-drawer')
   dialog.setAttribute('aria-label', 'Session navigation')
   $('modal').innerHTML = '<header class="drawer-tabs"><button data-act="close" class="icon-button" aria-label="Close navigation">' +
@@ -157,7 +146,9 @@ function showSessionMenu(attempt, mainMenu = false) {
       : questionRows(attempt, 'drawer-question-filter')) +
     '<footer class="drawer-clock">' + icon('clock') +
     '<div><b id="session-elapsed"></b><small>Session</small></div>' +
-    '<div><b id="question-elapsed"></b><small>This visit</small></div></footer>'
+    '<div><b id="question-elapsed"></b><small>This visit</small></div>' +
+    (attempt.mode === 'study' && !attempt.finished ? button('Pause timer', 'pause-study') : '') +
+    '</footer>'
   filterQuestionRows(dialog)
   updateReaderClocks(attempt)
   if (!dialog.open) dialog.showModal()
@@ -169,18 +160,8 @@ function updateReaderClocks(attempt) {
   if ($('session-elapsed')) $('session-elapsed').textContent = clockLabel(elapsed)
   if ($('question-elapsed'))
     $('question-elapsed').textContent = clockLabel(elapsed - questionOpenedAt)
-  if ($('reader-clock'))
-    $('reader-clock').textContent = attempt.mode === 'exam'
-      ? timerText(attempt) + ' remaining'
-      : clockLabel(elapsed) + ' elapsed'
-}
-
-function readerTimer(attempt, tool) {
-  if (attempt.finished) return ''
-  return '<time class="reader-clock" id="reader-clock"' +
-    (quizView.hideTimer ? ' hidden' : '') + '></time>' +
-    tool(quizView.hideTimer ? 'Show timer' : 'Hide timer', 'toggle-timer', 'clock', !quizView.hideTimer) +
-    (attempt.mode === 'study' ? tool('Pause timer', 'pause-study', 'pause') : '')
+  if ($('countdown'))
+    $('countdown').textContent = timerText(attempt) + ' remaining'
 }
 
 function shareQuestion(question) {

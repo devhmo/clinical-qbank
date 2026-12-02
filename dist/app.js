@@ -64,7 +64,6 @@ const quizView = {
   hideTimer: false,
   reviewExpanded: null,
   navigatorFilter: "all",
-  navigatorHidden: false,
 }
 let selectionBusy = false,
   toastTime
@@ -285,7 +284,7 @@ function closeMenu() {
   $('scrim').hidden = true
 }
 function modal(title, body) {
-  dialog.classList.remove('session-drawer', 'study-pause', 'reader-font-panel')
+  dialog.classList.remove('session-drawer', 'study-pause')
   $('modal').innerHTML =
     '<div class="modal-head"><h2>' +
     esc(title) +
@@ -1240,105 +1239,85 @@ function optionRow(a, label, html) {
   const title = (struck ? 'Restore' : 'Strike out') + ' option ' + label
   return '<div class="choice-row' + (struck ? ' struck' : '') + '">' + html +
     '<button class="strike-choice" data-strike="' + esc(label) + '" aria-pressed="' + struck +
-    '" aria-label="' + esc(title) + '" title="' + esc(title) + '">' + icon('strike') + '</button></div>'
-}
-
-function readerTool(label, action, symbol, pressed) {
-  return '<button class="plain" data-act="' + action + '"' +
-    (pressed === undefined ? '' : ' aria-pressed="' + pressed + '"') +
-    '>' + (symbol ? icon(symbol) : '') + esc(label) + '</button>'
+    '" aria-label="' + esc(title) + '" title="' + esc(title) + '"><s>S</s></button></div>'
 }
 
 function question(a, review = false) {
-  const q = qData(a)
-  const ans = a.answers[a.at]
-  const labels = correctLabels(q)
-  const study = a.mode === 'study'
-  const flag = a.flags.includes(a.at)
-  const state = !review && study ? choiceState(a, q) : null
-  const show = review || !!state && (state.shown || labels.some((label) => state.revealed.has(label)))
-  const guidance = review || study ? questionGuidance(q) : null
-  const keyAvailable = !!guidance && /class=["'][^"']*Highlight/i.test(q.raw_text || '')
+  const q = qData(a),
+    ans = a.answers[a.at],
+    labels = correctLabels(q),
+    flag = a.flags.includes(a.at)
+  const studyTools = review || a.mode === 'study'
+  const state = !review && studyTools ? choiceState(a, q) : null
+  const show = review || !!state && (state.shown || labels.some(label => state.revealed.has(label)) ||
+    (!labels.length && q.options.every(o => state.revealed.has(String(o.label)))))
+  const guidance = studyTools ? questionGuidance(q) : null
+  const keyAvailable = studyTools && /class=["'][^"']*Highlight/i.test(q.raw_text || '')
+  const hasTimer = a.deadline && !a.finished
   const note = db.notes.some((entry) => entry.q === q.id)
   const highlight = quizKeys ?? show
   const tipOpen = quizView.tip ?? show
   const activeQuestion = a.id + '/' + a.at
   if (!review) trackStudyClock(a)
+  if (review && !quizView.reviewExpanded)
+    quizView.reviewExpanded = new Set(q.options.map((option) => String(option.label)))
   if (viewedQuestion !== activeQuestion) {
     viewedQuestion = activeQuestion
     questionOpenedAt = studyElapsed(a)
   }
-  if (review && !quizView.reviewExpanded)
-    quizView.reviewExpanded = new Set([...labels, ans?.label].filter(Boolean))
-
-  const options = q.options.map((option) => {
-    const label = String(option.label)
-    if (review) return reviewOption(option, ans, labels, guidance, quizView.reviewExpanded.has(label))
-    if (state?.revealed.has(label))
-      return reviewOption(option, ans, labels, guidance, state.expanded.has(label))
+  const tool = (label, action, symbol, pressed) =>
+    '<button class="plain" data-act="' + action + '"' +
+    (pressed === undefined ? '' : ' aria-pressed="' + pressed + '"') +
+    '>' + (symbol ? icon(symbol) : '') + esc(label) + '</button>'
+  const options = (q.options || []).map((o) => {
+    const label = String(o.label)
     const chosen = ans?.label === label
+    if (review) return reviewOption(o, ans, labels, guidance, quizView.reviewExpanded.has(label))
+    if (state?.revealed.has(label))
+      return optionRow(a, label, reviewOption(o, ans, labels, guidance, state.expanded.has(label)))
     const disabled = a.eliminated?.[a.at]?.includes(label)
     const html = '<button class="option' + (chosen ? ' chosen' : '') + '" data-option="' +
       esc(label) + '"' + (disabled ? ' disabled' : '') + ' aria-pressed="' + chosen + '"><strong>' + esc(label) +
-      '</strong><span>' + esc(clean(option.text)) + '</span></button>'
+      '</strong><span>' + esc(clean(o.text)) + '</span></button>'
     return optionRow(a, label, html)
   }).join('')
   const extra = show ? explanation(q, guidance) + relatedTopicLinks(questionId(qRef(a))) : ''
   const last = a.at === a.refs.length - 1
-  const role = review ? 'Answer review' : study ? 'Study mode' : 'Exam mode'
-  const status = questionStatus(a, a.at)
-  const displayStatus = status === 'Revealed' ? 'Answer revealed · no answer recorded' : status
-  const tool = readerTool
   content.innerHTML =
     '<header class="session-header"><div class="session-brandbar">' +
-    '<button class="icon-button" data-act="session-main" aria-haspopup="dialog" aria-label="Session menu">' +
-    icon('menu') + '</button><b>Clinical QBank</b><span class="session-mode">' + role +
-    '</span><button class="session-search plain" data-act="search">' + icon('search') + 'Search bank</button></div></header>' +
-    '<div class="reader-layout' + (quizView.navigatorHidden ? ' reader-nav-hidden' : '') + '">' +
-    readerNavigator(a) + '<div class="reader-main">' +
-    '<header class="reader-context"><div class="reader-title"><p>' + esc(a.name) + '</p>' +
-    '<h1 tabindex="-1" id="question-heading">Question ' + (a.at + 1) + ' of ' + fmt(a.refs.length) +
-    '</h1><span class="reader-status" data-status="' + status + '" aria-live="polite">' +
-    esc(displayStatus) + (flag ? ' · Marked' : '') + '</span></div>' +
-    '<div class="reader-controls">' + tool('Questions', 'reader-questions', 'list') +
-    readerTimer(a, tool) + tool('Text size', 'reader-font', 'text') +
-    '</div></header>' +
-    '<article class="question-sheet" aria-label="Question and answer options"><div class="stem">' +
-    (q.raw_text ? rich(q.raw_text, highlight && keyAvailable) : esc(clean(q.text))) +
+    '<button id="question-menu-button" data-act="palette" aria-haspopup="dialog" aria-label="Open session navigation">' +
+    icon('menu') + '</button><b>Clinical QBank</b><span>' + (review ? 'Answer review' : a.mode === 'exam' ? 'Exam mode' : 'Study mode') +
+    '</span></div><button class="session-search" data-act="search">' + icon('search') + 'Search question bank</button></header>' +
+    '<article class="question-sheet"><header class="sheet-meta"><h1>' + esc(a.name) + '</h1><span>' +
+    (a.at + 1) + ' / ' + a.refs.length + '</span>' +
+    (hasTimer ? '<span id="countdown"' + (quizView.hideTimer ? ' hidden' : '') + '>' + esc(timerText(a)) + ' remaining</span>' +
+      tool(quizView.hideTimer ? 'Show timer' : 'Hide timer', 'toggle-timer') : '') +
+    '<button class="plain text-settings" aria-label="Text size" data-act="settings">ᴀA</button></header>' +
+    '<div class="stem">' + (q.raw_text ? rich(q.raw_text, highlight && keyAvailable) : esc(clean(q.text))) +
     '</div>' + media(q.question_images, 'Question image') +
     '<div class="question-tools" role="group" aria-label="Question tools"><div>' +
     (keyAvailable ? tool('Key info', 'keys', 'list', highlight) : '') +
     (guidance?.tip ? tool('Attending tip', 'tip', 'bulb', tipOpen) : '') +
     tool('Labs', 'labs', 'clipboard') + '</div><div>' +
     tool(note ? 'Edit notes' : 'Add notes', 'notes', 'file') + tool('Mark', 'flag', 'flag', flag) +
-    (show && labels.length ? tool('Export Anki card', 'anki', 'layers') : '') +
-    '<button class="plain overflow-tools" aria-label="More actions" aria-haspopup="dialog" data-act="question-menu">' +
-    icon('more') + '</button></div></div>' +
+    (show && labels.length ? tool('Get Anki card', 'anki', 'layers') : '') +
+    '<button class="plain overflow-tools" aria-label="More actions" data-act="question-menu">···</button></div></div>' +
     (guidance?.tip ? '<section class="attending-tip" id="attending-tip" aria-label="Attending tip"' +
-      (tipOpen ? '' : ' hidden') + '>' + icon('bulb') + '<div class="rich">' +
+      (tipOpen ? '' : ' hidden') + '>' + icon('steth') + '<div class="rich">' +
       guidance.tip + '</div><div class="feedback-row"><button class="plain" data-feedback="tip">' + icon('feedback') + 'Give feedback</button></div></section>' : '') +
-    '<div class="options" role="group" aria-label="Answer options">' + options + '</div>' +
+    '<div class="options">' + options + '</div>' +
+    (extra ? '<div class="question-extra">' + extra + '</div>' : '') + '</article>' +
     '<div class="review-tools" role="group" aria-label="Review tools">' +
     (state && labels.length && !show ? tool('Show answer', 'show-answer', 'eye') : '') +
-    (show ? '<button class="plain" id="toggle-explanations" data-act="toggle-explanations">Show all explanations</button>' : '') +
-    (!a.finished && (ans || state?.shown || a.eliminated?.[a.at]?.length)
-      ? tool('Reset question', 'reset-question', 'history') : '') +
-    (show && guidance.rates ? tool(quizView.hideStats ? 'Show stats' : 'Hide stats', 'toggle-stats', 'chart') : '') + '</div>' +
-    (extra ? '<section class="question-extra" aria-label="Additional explanation">' + extra + '</section>' : '') +
-    '</article></div></div>' +
+    (show && (review || state) ? '<button class="plain" id="toggle-explanations" data-act="toggle-explanations">Hide all explanations</button>' : '') +
+    (!a.finished && (ans || state?.shown) ? tool('Reset question', 'reset-question', 'history') : '') +
+    (show && guidance?.rates ? tool(quizView.hideStats ? 'Show stats' : 'Hide stats', 'toggle-stats', 'eye') : '') + '</div>' +
     '<nav class="session-footer" aria-label="Question navigation">' +
     button(review ? 'Exit review' : 'Exit session', review ? 'summary' : 'dashboard') +
-    '<div><button class="btn" data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' +
-    icon('left') + 'Previous</button>' +
+    '<button data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' + icon('left') + 'Previous</button>' +
     (last ? button('See analysis', review ? 'summary' : 'finish', 'advance')
-      : '<button class="btn advance" data-jump="' + (a.at + 1) + '">Next ' + icon('right') + '</button>') + '</div></nav>'
+      : '<button class="advance" data-jump="' + (a.at + 1) + '">Next ' + icon('right') + '</button>') + '</nav>'
   updateExplanationToggle()
-  updateReaderClocks(a)
-  const rail = content.querySelector('.reader-navigator')
-  filterQuestionRows(rail)
-  const current = rail.querySelector('[aria-current="step"]:not([hidden])')
-  if (current && current.offsetTop > rail.scrollTop + rail.clientHeight - 60)
-    rail.scrollTop = current.offsetTop - 120
   if (a.pausedAt && !dialog.open) pauseDialog()
 }
 function updateExplanationToggle() {
@@ -1472,15 +1451,6 @@ function summary(a) {
     button('Review answers', 'review', 'primary', 'book') +
     button('All results', 'results') +
     '</div></section>'
-}
-function readerFont() {
-  modal('Text size', '<div class="settings-line"><strong>Question text</strong>' +
-    '<div class="number-actions">' +
-    '<button class="btn" aria-label="Decrease font size" data-act="smaller">A−</button>' +
-    '<button class="btn" aria-label="Reset font size" data-act="reset-size">' + db.scale + '%</button>' +
-    '<button class="btn" aria-label="Increase font size" data-act="larger">A+</button>' +
-    '</div></div>')
-  dialog.classList.add('reader-font-panel')
 }
 function settings() {
   modal(
@@ -1771,8 +1741,6 @@ function action(type) {
       return custom()
     case 'settings':
       return settings()
-    case 'reader-font':
-      return readerFont()
     case 'theme':
       db.theme = db.theme === 'dark' ? 'light' : 'dark'
       save()
@@ -1788,11 +1756,6 @@ function action(type) {
           : Math.max(85, Math.min(130, db.scale + (type === 'larger' ? 5 : -5)))
       save()
       theme()
-      if (dialog.classList.contains('reader-font-panel')) {
-        readerFont()
-        dialog.querySelector('[data-act="' + type + '"]')?.focus()
-        return
-      }
       return settings()
     case 'start':
       return startSession(false)
@@ -1883,6 +1846,7 @@ function action(type) {
         revealStudyAnswer(a, qData(a))
         question(a)
         $('toggle-explanations')?.focus({ preventScroll: true })
+        if (!a.answers[a.at]) notice('Answer revealed without recording an answer')
       }
       return
     case 'toggle-explanations': {
@@ -1925,19 +1889,8 @@ function action(type) {
         trackStudyClock(a)
         dialog.close()
         updateReaderClocks(a)
-        content.querySelector('[data-act="pause-study"]')?.focus({ preventScroll: true })
+        content.querySelector('#question-menu-button')?.focus({ preventScroll: true })
       }
-      return
-    case 'reader-questions':
-      if (window.matchMedia('(min-width: 940px)').matches && quizView.navigatorHidden) {
-        quizView.navigatorHidden = false
-        content.querySelector('.reader-layout')?.classList.remove('reader-nav-hidden')
-      } else showSessionMenu(a)
-      return
-    case 'toggle-reader-nav':
-      quizView.navigatorHidden = !quizView.navigatorHidden
-      content.querySelector('.reader-layout')?.classList.toggle('reader-nav-hidden', quizView.navigatorHidden)
-      content.querySelector('[data-act="reader-questions"]')?.focus({ preventScroll: true })
       return
     case 'reset-question':
       if (a && !a.finished)
@@ -2087,12 +2040,8 @@ document.addEventListener('input', (e) => {
     customCount = Math.max(1, Number(e.target.value) || 1)
 })
 document.addEventListener('change', (e) => {
-  if (['rail-question-filter', 'drawer-question-filter'].includes(e.target.id)) {
+  if (e.target.id === 'drawer-question-filter') {
     quizView.navigatorFilter = e.target.value
-    for (const id of ['rail-question-filter', 'drawer-question-filter']) {
-      if ($(id)) $(id).value = e.target.value
-    }
-    filterQuestionRows(content.querySelector('.reader-navigator'))
     filterQuestionRows(dialog)
   }
   if (e.target.id === 'pick-subject') {
