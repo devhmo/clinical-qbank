@@ -1,0 +1,149 @@
+'use strict'
+
+const libraryFolders = new Map()
+const expandedLibraryFolders = new Set()
+let libraryRoot, libraryNames, librarySearch = '', libraryCurrentPath
+
+function indexLibrary(data) {
+  libraryNames = data.displayNames
+  function index(folder, parent) {
+    const path = parent.path ? parent.path + '/' + folder.id : folder.id
+    const entry = { ...folder, parent, path }
+    libraryFolders.set(path, entry)
+    entry.children = folder.children.map((child) => index(child, entry))
+    entry.topicIds = [...new Set([
+      ...entry.topics,
+      ...entry.children.flatMap((child) => child.topicIds),
+    ])]
+    return entry
+  }
+  libraryRoot = { path: '', title: 'Library', topics: [] }
+  libraryRoot.children = data.folders.map((folder) => index(folder, libraryRoot))
+  libraryRoot.topicIds = [...new Set(libraryRoot.children.flatMap((child) => child.topicIds))]
+}
+
+function libraryName(id) {
+  return libraryNames[id] || byID.get(id).title
+}
+
+function libraryURL(folder) {
+  return '#library' + (folder.path ? '/' + folder.path : '')
+}
+
+function libraryTrail(folder) {
+  const parents = []
+  for (let item = folder; item; item = item.parent) parents.unshift(item)
+  return parents
+}
+
+function libraryTree(folder, current) {
+  const selected = folder.path === current.path
+  const expanded = expandedLibraryFolders.has(folder.path) ||
+    current.path.startsWith(folder.path + '/')
+  const link = '<a href="' + libraryURL(folder) + '"' +
+    (selected ? ' aria-current="page"' : '') + '>' + esc(folder.title) + '</a>'
+  return '<li><div class="library-tree-row">' +
+    (folder.children.length
+      ? '<button type="button" class="library-toggle" data-library-toggle="' + esc(folder.path) +
+        '" aria-label="Toggle ' + esc(folder.title) + '" aria-expanded="' + expanded + '">' +
+        icon('chevron') + '</button>'
+      : '<span class="library-tree-indent" aria-hidden="true"></span>') +
+    link + '</div>' +
+    (folder.children.length
+      ? '<ul' + (expanded ? '' : ' hidden') + '>' +
+        folder.children.map((child) => libraryTree(child, current)).join('') + '</ul>'
+      : '') + '</li>'
+}
+
+function libraryEntries(folders, ids, current) {
+  const suffix = current.path ? '/' + current.path : ''
+  return '<ul class="library-entries">' +
+    folders.map((folder) =>
+      '<li><a class="library-entry" href="' + libraryURL(folder) + '">' +
+      '<span class="library-entry-type">' + icon('layers') + '</span><strong>' +
+      esc(folder.title) + '</strong><small>' + fmt(folder.topicIds.length) +
+      (folder.topicIds.length === 1 ? ' topic' : ' topics') + '</small></a></li>',
+    ).join('') +
+    ids.map((id) => {
+      const count = byID.get(id).refs.length
+      return '<li><a class="library-entry" href="#test/' + esc(id) + '/library' + suffix +
+        '"><span class="library-entry-type">' + icon('file') + '</span><strong>' +
+        esc(libraryName(id)) + '</strong><small>' + fmt(count) +
+        (count === 1 ? ' question' : ' questions') + '</small></a></li>'
+    }).join('') + '</ul>'
+}
+
+function renderLibraryEntries(folder) {
+  const term = librarySearch.trim().toLowerCase()
+  const results = $('library-results')
+  if (!term) {
+    results.innerHTML = libraryEntries(folder.children, folder.topics, folder)
+    return
+  }
+  const tokens = term.split(/\s+/)
+  const matches = (title) => tokens.every((token) => title.toLowerCase().includes(token))
+  const folders = [...libraryFolders.values()].filter((entry) =>
+    matches(libraryTrail(entry).map((part) => part.title).join(' ')),
+  )
+  const ids = libraryRoot.topicIds.filter((id) => matches(libraryName(id)) || matches(byID.get(id).title))
+  results.innerHTML = folders.length || ids.length
+    ? libraryEntries(folders, ids, folder)
+    : empty('No matching topics or folders', 'Try a different search.', 'search')
+}
+
+function renderLibrary(path) {
+  const folder = path ? libraryFolders.get(path) : libraryRoot
+  if (!folder) return go('library')
+  if (path !== libraryCurrentPath) {
+    librarySearch = ''
+    libraryCurrentPath = path
+  }
+  setPage('Library')
+  const trail = libraryTrail(folder)
+  for (const parent of trail.slice(1)) expandedLibraryFolders.add(parent.path)
+  content.innerHTML =
+    '<div class="library-page"><div class="library-page-heading"><h1>Library</h1>' +
+    '<label class="searchbox">' + icon('search') +
+    '<input type="search" id="library-search" aria-label="Search the library" placeholder="Find a topic or folder" value="' +
+    esc(librarySearch) + '"></label></div><div class="library-browser">' +
+    '<nav class="library-tree" aria-label="Library folders"><ul>' +
+    libraryRoot.children.map((entry) => libraryTree(entry, folder)).join('') +
+    '</ul></nav><section class="library-list" aria-labelledby="library-folder-title">' +
+    '<nav class="library-breadcrumbs" aria-label="Library location">' +
+    trail.slice(0, -1).map((part) =>
+      '<a href="' + libraryURL(part) + '">' + esc(part.title) + '</a>',
+    ).join('') + '</nav><div class="library-list-heading"><div><h2 id="library-folder-title">' +
+    esc(folder.path ? folder.title : 'Browse folders') + '</h2><p>' +
+    fmt(folder.topicIds.length) + ' topics · ' +
+    fmt(distinctQuestionCount(folder.topicIds.map((id) => byID.get(id)))) +
+    ' unique questions</p></div>' +
+    (folder.path ? button('Practice this folder', 'practice-library', 'primary') : '') +
+    '</div><div id="library-results" aria-live="polite"></div></section></div></div>'
+  $('library-search').addEventListener('input', (event) => {
+    librarySearch = event.target.value
+    renderLibraryEntries(folder)
+  })
+  content.querySelector('.library-tree').addEventListener('click', (event) => {
+    const toggle = event.target.closest('[data-library-toggle]')
+    if (!toggle) return
+    const path = toggle.dataset.libraryToggle
+    const open = toggle.getAttribute('aria-expanded') !== 'true'
+    toggle.setAttribute('aria-expanded', open)
+    toggle.closest('li').lastElementChild.hidden = !open
+    if (open) expandedLibraryFolders.add(path)
+    else expandedLibraryFolders.delete(path)
+  })
+  renderLibraryEntries(folder)
+}
+
+function practiceLibraryFolder() {
+  const folder = libraryFolders.get(route().slice('library/'.length))
+  if (!folder) return
+  selectedTopics.clear()
+  for (const id of folder.topicIds) selectedTopics.add(id)
+  builderSettings.subject = ''
+  builderSettings.system = ''
+  builderSettings.category = ''
+  builderSettings.libraryPath = folder.path
+  go('custom')
+}

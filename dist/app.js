@@ -70,6 +70,7 @@ const builderSettings = {
   subject: '',
   system: '',
   category: '',
+  libraryPath: '',
   history: 'all',
   order: 'random',
   name: '',
@@ -266,6 +267,7 @@ function nav() {
     ['results', 'Results', 'chart'],
   ])
   $('library-nav').innerHTML = links([
+    ['library', 'Library', 'book'],
     ['bookmarks', 'Bookmarks', 'bookmark'],
     ['data', 'My data', 'database'],
   ])
@@ -393,13 +395,14 @@ function dashboard() {
   content.innerHTML =
     '<section class="hero"><div class="hero-copy"><div class="eyebrow">' +
     icon('layers') +
-    'AMBOSS Combined</div><h1>Clinical question bank</h1><p>Browse by subject and system, or build your own practice test.</p>' +
+    'AMBOSS Combined</div><h1>Clinical question bank</h1><p>Browse the Library or build your own practice test.</p><div class="row">' +
+    '<a class="btn primary" href="#library">Open Library</a>' +
     button('Custom practice', 'custom', 'lime', 'plus') +
-    '</div><div class="hero-art" aria-hidden="true"><img src="assets/heart.webp" alt=""><span class="art-tick"></span></div></section><div class="metrics">' +
+    '</div></div><div class="hero-art" aria-hidden="true"><img src="assets/heart.webp" alt=""><span class="art-tick"></span></div></section><div class="metrics">' +
     metrics() +
     '</div>' +
     active().slice(-1).map(sessionRow).join('') +
-    '<section aria-labelledby="subjects-title"><div class="headrow"><h2 id="subjects-title">Browse subjects</h2><a class="btn" href="#dashboard/all">All topics</a></div><div class="subject-grid">' +
+    '<section aria-labelledby="subjects-title"><div class="headrow"><h2 id="subjects-title">Practice by subject</h2><a class="btn" href="#dashboard/all">All topics</a></div><div class="subject-grid">' +
     Array.from(subjects.values(), subjectCard).join('') +
     '</div></section>'
 }
@@ -621,18 +624,20 @@ function modes() {
 function info(t, source, system) {
   setPage('Topic')
   const subject = subjects.get(source)
+  const libraryPath = source === 'library' ? route().split('/').slice(3).join('/') : null
+  const libraryFolder = libraryPath === '' ? libraryRoot : libraryFolders.get(libraryPath)
   const back =
     subject?.topics.includes(t) || source === 'all'
       ? '/' + source + (system && t.systems.includes(system) ? '/' + system : '')
       : ''
   content.innerHTML =
-    '<a class="back" href="#dashboard' +
-    esc(back) +
+    '<a class="back" href="' +
+    (libraryFolder ? libraryURL(libraryFolder) : '#dashboard' + esc(back)) +
     '">' +
     icon('left') +
-    esc(back ? subject?.title || 'All topics' : 'All subjects') +
+    esc(libraryFolder?.title || (back ? subject?.title || 'All topics' : 'All subjects')) +
     '</a>' +
-    heading(t.title, fmt(t.refs.length) + (t.refs.length === 1 ? ' question' : ' questions')) +
+    heading(libraryFolder ? libraryName(t.id) : t.title, fmt(t.refs.length) + (t.refs.length === 1 ? ' question' : ' questions')) +
     '<div class="topic-classification">' +
     '<div><strong>Subjects</strong><div class="tags">' +
     t.subjects.map((id) =>
@@ -658,11 +663,16 @@ function info(t, source, system) {
 function matchingTopics() {
   const term = $('pick-search')?.value.trim().toLowerCase() || ''
   const available = topicsIn(builderSettings.subject, builderSettings.system)
+  const folder = libraryFolders.get(builderSettings.libraryPath)
+  const folderIds = folder && new Set(folder.topicIds)
   const scoped = builderSettings.category
     ? categoriesIn(builderSettings.subject, available)
         .find((group) => group.title === builderSettings.category)?.topics || []
     : available
-  return scoped.filter((t) => t.title.toLowerCase().includes(term))
+  return scoped.filter((t) =>
+    (!folderIds || folderIds.has(t.id)) &&
+    (t.title.toLowerCase().includes(term) || libraryName(t.id).toLowerCase().includes(term)),
+  )
 }
 function picker() {
   const hits = matchingTopics()
@@ -727,6 +737,7 @@ function builderCategoryControl() {
 }
 function custom() {
   setPage('Custom practice')
+  const folder = libraryFolders.get(builderSettings.libraryPath)
   content.innerHTML =
     heading('Custom practice', 'Build a session from the topics you choose.') +
     '<form id="builder" class="setup-card"><div class="fields"><div class="field">' +
@@ -741,6 +752,8 @@ function custom() {
     ) +
     '<div id="pick-system-field">' + builderSystemControl() + '</div>' +
     '<div id="pick-category-field">' + builderCategoryControl() + '</div>' +
+    (folder ? '<div class="library-scope"><span class="chip">' + esc(folder.title) +
+      '</span><button type="button" class="plain" data-act="clear-library-scope">Remove folder filter</button></div>' : '') +
     '<label for="pick-search">Topics</label><label class="searchbox">' +
     icon('search') +
     '<input type="search" id="pick-search" placeholder="Find topics to include"></label><div class="picklist" id="picks"></div><div class="tags" id="picked"></div><div class="row"><button type="button" class="btn" data-act="select-all">Select all matching topics</button><button type="button" class="plain" data-act="clear-topics">Clear selection</button></div></div><div class="field"><label for="num-q">Number of questions</label><input id="num-q" type="number" min="1" required> <span class="hint" id="available"></span></div></div>' +
@@ -1707,6 +1720,8 @@ function render() {
     }
     case 'dashboard':
       return id ? browseTests(id, source) : dashboard()
+    case 'library':
+      return renderLibrary(route().slice('library/'.length))
     case 'custom':
       return custom()
     case 'bookmarks':
@@ -1744,6 +1759,11 @@ function action(type) {
     case 'clear-topics':
       selectedTopics.clear()
       return picker()
+    case 'practice-library':
+      return practiceLibraryFolder()
+    case 'clear-library-scope':
+      builderSettings.libraryPath = ''
+      return custom()
     case 'settings':
       return settings()
     case 'theme':
@@ -2153,11 +2173,12 @@ async function init() {
   theme()
   try {
     const files = await Promise.all(
-      ['catalog.json', 'subjects.json', 'taxonomy.json', 'categories.json'].map((name) => fetch(name)),
+      ['catalog.json', 'subjects.json', 'taxonomy.json', 'categories.json', 'library.json'].map((name) => fetch(name)),
     )
     if (files.some((file) => !file.ok)) throw Error()
-    const [catalog, groups, taxonomy, categoryData] = await Promise.all(files.map((file) => file.json()))
+    const [catalog, groups, taxonomy, categoryData, libraryData] = await Promise.all(files.map((file) => file.json()))
     indexCatalog(catalog, groups, taxonomy, categoryData)
+    indexLibrary(libraryData)
     expire()
     render()
   } catch (e) {
