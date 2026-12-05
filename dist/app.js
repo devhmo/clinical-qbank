@@ -270,7 +270,8 @@ function nav() {
   $('main-nav').innerHTML = links([
     ['dashboard', 'Dashboard', 'dashboard'],
     ['custom', 'Custom practice', 'sliders'],
-    ['results', 'Results', 'chart'],
+    ['results', 'Results', 'clipboard'],
+    ['statistics', 'Statistics', 'chart'],
   ])
   $('library-nav').innerHTML = links([
     ['library', 'Library', 'book'],
@@ -405,32 +406,24 @@ function sessionRow(a) {
 }
 function dashboard() {
   setPage('Dashboard')
+  const recent = active().at(-1)
   content.innerHTML =
-    '<section class="hero"><div class="hero-copy"><div class="eyebrow">' +
-    icon('layers') +
-    'AMBOSS Combined</div><h1>Clinical question bank</h1><p>Browse the Library or build your own practice test.</p><div class="row">' +
-    '<a class="btn primary" href="#library">Open Library</a>' +
-    button('Custom practice', 'custom', 'lime', 'plus') +
-    '</div></div><div class="hero-art" aria-hidden="true"><img src="assets/heart.webp" alt=""><span class="art-tick"></span></div></section><div class="metrics">' +
-    metrics() +
-    '</div>' +
-    active().slice(-1).map(sessionRow).join('') +
-    '<section aria-labelledby="subjects-title"><div class="headrow"><h2 id="subjects-title">Practice by subject</h2><a class="btn" href="#dashboard/all">All topics</a></div><div class="subject-grid">' +
-    Array.from(subjects.values(), subjectCard).join('') +
-    '</div></section>'
+    '<div class="home-page"><section class="hero"><div class="hero-copy">' +
+    '<h1>Clinical question bank</h1><div class="row">' +
+    '<a class="btn primary" href="#library">Practice by subject</a>' +
+    '<a class="btn lime" href="#custom">Create a test</a>' +
+    '</div></div><div class="hero-art" aria-hidden="true"><img src="assets/heart.webp" alt=""></div></section>' +
+    (recent ? '<section class="home-section"><h2>Continue studying</h2>' + sessionRow(recent) + '</section>' : '') +
+    '<section class="home-section"><h2>My activity</h2><div class="home-links">' +
+    [['statistics', 'Statistics', 'chart'], ['results', 'Test results', 'clipboard'], ['bookmarks', 'Bookmarks', 'bookmark']]
+      .map(([path, name, symbol]) => '<a href="#' + path + '">' + icon(symbol) + esc(name) + '</a>').join('') +
+    '</div></section></div>'
 }
-function subjectCard(subject) {
-  return (
-    '<a class="subject-card" href="#dashboard/' +
-    esc(subject.id) +
-    '"><strong>' +
-    esc(subject.title) +
-    '</strong><small>' +
-    fmt(subject.topics.length) +
-    ' topics · ' +
-    fmt(subject.questionCount) +
-    ' questions</small></a>'
-  )
+function statistics() {
+  setPage('Statistics')
+  content.innerHTML = '<a class="back" href="#dashboard">' + icon('left') + 'Dashboard</a>' +
+    heading('Statistics') + '<div class="metrics">' + metrics() + '</div>' +
+    '<a class="btn" href="#results">View test results</a>'
 }
 function topicsIn(subjectId, systemId) {
   const available = subjects.get(subjectId)?.topics ?? topics
@@ -680,20 +673,34 @@ function matchingTopics() {
   const term = $('pick-search')?.value.trim().toLowerCase() || ''
   const available = topicsIn(builderSettings.subject, builderSettings.system)
   const folder = libraryFolders.get(builderSettings.libraryPath)
-  const folderIds = folder && new Set(folder.topicIds)
+  const ordered = (folder || libraryRoot).topicIds
   const scoped = builderSettings.category
     ? categoriesIn(builderSettings.subject, available)
         .find((group) => group.title === builderSettings.category)?.topics || []
     : available
-  return scoped.filter((t) =>
-    (!folderIds || folderIds.has(t.id)) &&
+  const eligible = new Set(scoped)
+  return ordered.map((id) => byID.get(id)).filter((t) =>
+    eligible.has(t) &&
     (t.title.toLowerCase().includes(term) || libraryName(t.id).toLowerCase().includes(term)),
   )
 }
 const pickBatch = 150
 let pickLimit = pickBatch
 function picker(reset = true) {
-  const hits = matchingTopics()
+  const folder = libraryFolders.get(builderSettings.libraryPath) || libraryRoot
+  const matches = matchingTopics()
+  const eligible = new Set(matches.map((topic) => topic.id))
+  const searching = Boolean($('pick-search').value.trim())
+  const folders = searching ? [] : folder.children.filter((child) => child.topicIds.some((id) => eligible.has(id)))
+  const hits = searching ? matches : folder.topics.filter((id) => eligible.has(id)).map((id) => byID.get(id))
+  const folderButton = (entry, className) => '<button type="button" class="' + className +
+    '" data-pick-folder="' + esc(entry.path) + '">' + esc(entry.title) + '</button>'
+  $('pick-location').innerHTML = libraryTrail(folder).map((entry) => entry === folder
+    ? '<strong aria-current="location">' + esc(entry.title) + '</strong>'
+    : folderButton(entry, 'plain')).join('<span aria-hidden="true">/</span>')
+  const folderRows = folders.map((entry) => folderButton(entry, 'pick-folder')).join('')
+  content.querySelector('[data-act=select-all]').disabled = !matches.length
+
   if (reset) {
     pickLimit = pickBatch
     $('picks').scrollTop = 0
@@ -701,8 +708,7 @@ function picker(reset = true) {
   const list = $('picks')
   const oldLimit = list.querySelectorAll('[data-pick]').length
   const moreWasFocused = document.activeElement?.dataset.act === 'more-topics'
-  list.innerHTML =
-    hits
+  list.innerHTML = folderRows + hits
       .slice(0, pickLimit)
       .map(
         (t) =>
@@ -711,7 +717,7 @@ function picker(reset = true) {
           '" ' +
           (selectedTopics.has(t.id) ? 'checked' : '') +
           '>' +
-          esc(t.title) +
+          esc(libraryName(t.id)) +
           ' <small class="dim">(' +
           t.refs.length +
           ')</small></label>',
@@ -765,10 +771,9 @@ function builderCategoryControl() {
 }
 function custom() {
   setPage('Custom practice')
-  const folder = libraryFolders.get(builderSettings.libraryPath)
   content.innerHTML =
     heading('Custom practice', 'Build a session from the topics you choose.') +
-    '<form id="builder" class="setup-card"><div class="fields"><div class="field">' +
+    '<form id="builder" class="setup-card"><div class="fields"><div class="field"><details class="topic-filters"><summary>Filter by subject or system</summary>' +
     selectControl(
       'pick-subject',
       'Subject',
@@ -780,9 +785,7 @@ function custom() {
     ) +
     '<div id="pick-system-field">' + builderSystemControl() + '</div>' +
     '<div id="pick-category-field">' + builderCategoryControl() + '</div>' +
-    (folder ? '<div class="library-scope"><span class="chip">' + esc(folder.title) +
-      '</span><button type="button" class="plain" data-act="clear-library-scope">Remove folder filter</button></div>' : '') +
-    '<label for="pick-search">Topics</label><label class="searchbox">' +
+    '</details><label for="pick-search">Topics</label><nav id="pick-location" aria-label="Topic location"></nav><label class="searchbox">' +
     icon('search') +
     '<input type="search" id="pick-search" placeholder="Find topics to include"></label><div class="picklist" id="picks"></div><div class="tags" id="picked"></div><div class="row"><button type="button" class="btn" data-act="select-all">Select all matching topics</button><button type="button" class="plain" data-act="clear-topics">Clear selection</button></div></div><div class="field"><label for="num-q">Number of questions</label><input id="num-q" type="number" min="1" required aria-describedby="available"> <span class="hint" id="available" role="status"></span></div></div>' +
     advancedControls() +
@@ -1163,7 +1166,7 @@ function expire() {
       } else updateList = true
     }
   }
-  if (topics.length && updateList && !dialog.open && ['dashboard', 'results', 'test'].includes(route().split('/')[0]))
+  if (topics.length && updateList && !dialog.open && ['dashboard', 'results', 'test', 'statistics'].includes(route().split('/')[0]))
     render()
 }
 function timerText(a) {
@@ -1743,6 +1746,8 @@ function render() {
     }
     case 'dashboard':
       return id ? browseTests(id, source) : dashboard()
+    case 'statistics':
+      return statistics()
     case 'library':
       return renderLibrary(route().slice('library/'.length))
     case 'custom':
@@ -1789,9 +1794,6 @@ function action(type) {
       return picker(false)
     case 'practice-library':
       return practiceLibraryFolder()
-    case 'clear-library-scope':
-      builderSettings.libraryPath = ''
-      return custom()
     case 'settings':
       return settings()
     case 'reader-font':
@@ -2076,6 +2078,13 @@ document.addEventListener('click', (e) => {
     }
     const start = $('start-custom') || content.querySelector('[data-act="start"]')
     if (start && !selectionBusy) start.textContent = startLabel(!!$('start-custom'))
+    return
+  }
+  if (d.pickFolder !== undefined) {
+    builderSettings.libraryPath = d.pickFolder
+    $('pick-search').value = ''
+    picker()
+    $('pick-search').focus({ preventScroll: true })
     return
   }
   if (d.unpick) {
