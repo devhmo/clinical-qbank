@@ -114,25 +114,28 @@ function labTable(table, tab, query) {
       body += '<tr class="lab-section"><th colspan="3">' + esc(pendingHeading) + '</th></tr>'
       pendingHeading = ''
     }
+    const indent = group ? ' class="lab-child"' : ''
     ranges.forEach(([range, si = range], index) => {
-      body += '<tr>' + (index ? '' : '<th scope="row" rowspan="' + ranges.length + '">' + esc(name) + '</th>') +
+      body += '<tr>' + (index ? '' : '<th scope="row"' + indent + ' rowspan="' + ranges.length + '">' + esc(name) + '</th>') +
         '<td>' + esc(range) + '</td><td>' + esc(si) + '</td></tr>'
     })
   }
   return body ? '<table aria-label="' + esc(table.title) + '"><thead><tr><th>' + esc(table.title) +
     '</th><th>Reference Range</th><th>' + (table.title.includes('BMI') ? 'SI Reference Intervals' : 'SI Reference') +
-    '</th></tr></thead><tbody>' + body + '</tbody></table>' : ''
+    '</th></tr></thead><tbody>' + body + '</tbody></table>' +
+    (table.title === 'Hematologic' && body.includes('Hemoglobin, plasma')
+      ? '<p class="lab-source-note">Plasma hemoglobin: the SI value is transcribed from the supplied image. Its units do not match the conventional range.</p>' : '') : ''
 }
 
 function updateLabs() {
   const query = labSearchText($('lab-search').value.trim()).split(/\s+/).filter(Boolean)
-  const results = $('lab-results')
+  const results = $('lab-card')
   results.innerHTML = labReference.map(({ tab, tables }, index) => {
     if (!query.length && labTab !== index) return ''
     return tables.map(table => labTable(table, tab, query)).join('')
   }).join('') || '<p>No matching lab values.</p>'
   if (!query.length && labTab === 0) results.insertAdjacentHTML('afterbegin', '<h2 class="lab-title">Lab values</h2>')
-  results.scrollTop = 0
+  $('lab-results').scrollTop = 0
   $('lab-tabs').querySelectorAll('button').forEach((button, index) =>
     button.setAttribute('aria-pressed', !query.length && index === labTab))
 }
@@ -156,7 +159,7 @@ function showLabs() {
   $('lab-pane').hidden = false
   document.body.classList.add('labs-open')
   content.querySelector('[data-act="labs"]')?.setAttribute('aria-pressed', 'true')
-  $('lab-search').focus({ preventScroll: true })
+  $('lab-pane').focus({ preventScroll: true })
   syncLabLayout()
   updateLabs()
 }
