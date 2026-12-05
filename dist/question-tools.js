@@ -93,64 +93,73 @@ function reviewOption(option, answer, labels, guidance, expanded) {
     '">' + icon('feedback') + 'Give feedback</button></div></div></details>'
 }
 
-const labPanels = [
-  {
-    name: 'Complete blood count',
-    source: 'https://medlineplus.gov/ency/article/003642.htm',
-    ranges: [
-      ['White blood cells', '4,500–11,000 cells/µL'],
-      ['Hemoglobin', 'Female 12–16 g/dL · Male 13–18 g/dL'],
-      ['Hematocrit', 'Female 36–48% · Male 40–55%'],
-      ['Mean corpuscular volume', '80–100 fL'],
-    ],
-  },
-  {
-    name: 'Basic metabolic panel',
-    source: 'https://medlineplus.gov/ency/article/003462.htm',
-    ranges: [
-      ['Sodium', '136–144 mEq/L'],
-      ['Potassium', '3.7–5.2 mEq/L'],
-      ['Chloride', '96–106 mmol/L'],
-      ['Total CO₂', '23–29 mmol/L'],
-      ['Creatinine', '0.8–1.2 mg/dL'],
-      ['Blood urea nitrogen', '6–20 mg/dL'],
-      ['Calcium', '8.5–10.2 mg/dL'],
-      ['Glucose, fasting', '64–100 mg/dL'],
-    ],
-  },
-  {
-    name: 'Arterial blood gas (ABG)',
-    source: 'https://medlineplus.gov/lab-tests/arterial-blood-gas-abg-test/',
-    ranges: [
-      ['pH', '7.35–7.45'],
-      ['PaCO₂', '35–45 mmHg'],
-      ['PaO₂', '75–100 mmHg'],
-      ['Bicarbonate (HCO₃⁻)', '22–26 mEq/L'],
-      ['Oxygen saturation', '95–100%'],
-    ],
-  },
-]
+const compactLabs = window.matchMedia('(max-width: 719px)')
+let labTab = 0
 
-function showLabs() {
-  modal('Lab reference', '<p class="hint">Common adult reference intervals. Use the range supplied in the question when available.</p>' +
-    '<label class="searchbox">' + icon('search') +
-    '<input type="search" id="lab-search" aria-label="Search lab values" placeholder="Search panels or lab values"></label>' +
-    '<div id="lab-results"></div>')
-  const search = $('lab-search')
-  function updateLabs() {
-    const term = search.value.trim().toLowerCase()
-    $('lab-results').innerHTML = labPanels.map(({ name, source, ranges }) => {
-      const matches = ranges.filter(([test]) => (name + ' ' + test).toLowerCase().includes(term))
-      if (!matches.length) return ''
-      return '<section class="lab-panel"><h3>' + esc(name) + '</h3><dl>' +
-        matches.map(([test, range]) => '<div><dt>' + esc(test) + '</dt><dd>' + esc(range) + '</dd></div>').join('') +
-        '</dl><a target="_blank" rel="noopener noreferrer" href="' + esc(source) + '">MedlinePlus reference</a></section>'
-    }).join('') || '<p class="hint">No matching lab values.</p>'
-  }
-  search.addEventListener('input', updateLabs)
-  updateLabs()
+function labSearchText(value) {
+  return String(value).normalize('NFKC').toLowerCase()
 }
 
+function labTable(table, tab, query) {
+  let group = '', pendingHeading = '', body = ''
+  for (const row of table.rows) {
+    if (typeof row === 'string') {
+      group = pendingHeading = row
+      continue
+    }
+    const [name, ...ranges] = row
+    const terms = labSearchText([tab, table.title, group, name, ...ranges.flat()].join(' '))
+    if (!query.every((word) => terms.includes(word))) continue
+    if (pendingHeading) {
+      body += '<tr class="lab-section"><th colspan="3">' + esc(pendingHeading) + '</th></tr>'
+      pendingHeading = ''
+    }
+    ranges.forEach(([range, si = range], index) => {
+      body += '<tr>' + (index ? '' : '<th scope="row" rowspan="' + ranges.length + '">' + esc(name) + '</th>') +
+        '<td>' + esc(range) + '</td><td>' + esc(si) + '</td></tr>'
+    })
+  }
+  return body ? '<table aria-label="' + esc(table.title) + '"><thead><tr><th>' + esc(table.title) +
+    '</th><th>Reference Range</th><th>' + (table.title.includes('BMI') ? 'SI Reference Intervals' : 'SI Reference') +
+    '</th></tr></thead><tbody>' + body + '</tbody></table>' : ''
+}
+
+function updateLabs() {
+  const query = labSearchText($('lab-search').value.trim()).split(/\s+/).filter(Boolean)
+  const results = $('lab-results')
+  results.innerHTML = labReference.map(({ tab, tables }, index) => {
+    if (!query.length && labTab !== index) return ''
+    return tables.map(table => labTable(table, tab, query)).join('')
+  }).join('') || '<p>No matching lab values.</p>'
+  if (!query.length && labTab === 0) results.insertAdjacentHTML('afterbegin', '<h2 class="lab-title">Lab values</h2>')
+  results.scrollTop = 0
+  $('lab-tabs').querySelectorAll('button').forEach((button, index) =>
+    button.setAttribute('aria-pressed', !query.length && index === labTab))
+}
+
+function syncLabLayout() {
+  if (!$('lab-pane').hidden) $('workspace').inert = compactLabs.matches
+}
+
+function closeLabs(focus = true) {
+  if ($('lab-pane').hidden) return
+  $('lab-pane').hidden = true
+  document.body.classList.remove('labs-open')
+  $('workspace').inert = false
+  const trigger = content.querySelector('[data-act="labs"]')
+  trigger?.setAttribute('aria-pressed', 'false')
+  if (focus) trigger?.focus({ preventScroll: true })
+}
+
+function showLabs() {
+  if (!$('lab-pane').hidden) return closeLabs()
+  $('lab-pane').hidden = false
+  document.body.classList.add('labs-open')
+  content.querySelector('[data-act="labs"]')?.setAttribute('aria-pressed', 'true')
+  $('lab-search').focus({ preventScroll: true })
+  syncLabLayout()
+  updateLabs()
+}
 function questionEditor(q, kind, section = '') {
   const isNote = kind === 'note'
   const note = isNote ? db.notes.find((entry) => entry.q === q.id)?.text || '' : ''

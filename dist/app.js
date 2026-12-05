@@ -1337,7 +1337,7 @@ function question(a, review = false) {
     '<div class="question-tools" role="group" aria-label="Question tools"><div>' +
     (keyAvailable ? tool('Key info', 'keys', 'list', highlight) : '') +
     (guidance?.tip ? tool('Attending tip', 'tip', 'bulb', tipOpen) : '') +
-    tool('Labs', 'labs', 'clipboard') + '</div><div>' +
+    tool('Labs', 'labs', 'clipboard', !$('lab-pane').hidden) + '</div><div>' +
     tool(note ? 'Edit notes' : 'Add notes', 'notes', 'file') + tool('Mark', 'flag', 'flag', flag) +
     (show && labels.length ? tool('Get Anki card', 'anki', 'layers') : '') +
     '<button class="plain overflow-tools" aria-label="More actions" data-act="question-menu">···</button></div></div>' +
@@ -1732,7 +1732,9 @@ function render() {
   closeMenu()
   const [tab, id, source, system] = route().split('/')
   const inSession = tab === 'session' || tab === 'review'
+  if (!inSession) closeLabs(false)
   document.body.classList.toggle('reading-session', inSession)
+  if (inSession) syncLabLayout()
   if (activeStudyClock && (tab !== 'session' || activeStudyClock.attempt.id !== id))
     stopStudyClock()
   if (!inSession) {
@@ -2198,7 +2200,26 @@ content.addEventListener('toggle', (e) => {
   }
   updateExplanationToggle()
 }, true)
+$('lab-tabs').innerHTML = labReference.map((entry, i) =>
+  '<button type="button" data-lab-tab="' + i + '">' + esc(entry.tab) + '</button>').join('')
+$('lab-pane').addEventListener('click', (event) => {
+  if (event.target.closest('[data-close-labs]')) return closeLabs()
+  const tab = event.target.closest('[data-lab-tab]')
+  if (!tab) return
+  labTab = Number(tab.dataset.labTab)
+  $('lab-search').value = ''
+  updateLabs()
+})
+$('lab-search').addEventListener('input', updateLabs)
+compactLabs.addEventListener('change', syncLabLayout)
 document.addEventListener('keydown', (e) => {
+  if (!$('lab-pane').hidden && !dialog.open) {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      return closeLabs()
+    }
+    if (compactLabs.matches || e.target.closest('#lab-pane')) return
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     if (topics.length && !dialog.open) {

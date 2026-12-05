@@ -255,3 +255,37 @@ dialog.session-drawer {
 .drawer-clock [data-act='pause-study'] {
   margin-inline-start: auto;
 }
+
+#lab-pane {
+  position: fixed; inset: 0 0 0 auto; z-index: 3; width: 50%; display: flex;
+  flex-direction: column; color: var(--reader-ink); background: var(--reader-bg);
+  border-inline-start: 1px solid var(--reader-rule);
+}
+.labs-open.reading-session #workspace { margin-inline-end: 50%; }
+.labs-open .session-footer { right: 50%; }
+.lab-searchbar, #lab-tabs { display: flex; align-items: center; background: var(--surface); border-bottom: 1px solid var(--reader-rule); }
+.lab-searchbar { padding: 8px 12px; gap: 8px; }
+.lab-searchbar label { display: flex; align-items: center; flex: 1; gap: 6px; padding-inline: 9px; background: var(--soft); border-radius: 4px; }
+.lab-searchbar input { width: 100%; min-width: 0; border: 0; padding-block: 8px; background: transparent; color: inherit; }
+.lab-searchbar button { min-width: 36px; min-height: 36px; font-size: 1.4rem; }
+#lab-tabs { gap: clamp(6px, 1.6vw, 24px); padding-inline: 14px; overflow-x: auto; flex: none; }
+#lab-tabs button { white-space: nowrap; min-height: 45px; padding: 4px 0; border-bottom: 3px solid transparent; font-size: .86rem; font-weight: 600; }
+#lab-tabs button[aria-pressed=true] { border-color: var(--reader-button); color: var(--accent); }
+#lab-results { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px; }
+#lab-results table { width: 100%; border-collapse: collapse; table-layout: fixed; background: var(--surface); margin-bottom: 14px; font-size: .86rem; }
+#lab-results th, #lab-results td { text-align: start; padding: 9px 10px; border: 1px solid var(--reader-rule); overflow-wrap: anywhere; }
+#lab-results tbody th { font-weight: 500; }
+#lab-results thead, #lab-results .lab-section { background: var(--soft); }
+#lab-results .lab-section th { font-weight: 700; }
+.lab-close { background: #506b7a; color: white; font-size: .85rem; font-weight: 650; text-transform: uppercase; min-height: 45px; padding-bottom: env(safe-area-inset-bottom); }
+@media (max-width: 719px) {
+  #lab-pane { width: 100%; }
+  body.labs-open { overflow: hidden; }
+  .labs-open.reading-session #workspace { margin-inline-end: 0; }
+  .labs-open .session-footer { right: 0; }
+  #lab-tabs { justify-content: space-between; }
+  #lab-results { padding: 10px; }
+  #lab-results th, #lab-results td { padding: 8px 6px; }
+}
+
+.lab-title { font-size: .88rem; text-transform: uppercase; margin: 2px 0 10px; }
