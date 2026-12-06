@@ -258,7 +258,6 @@ const navigationGroups = [
   ['Workspace', [
     ['dashboard', 'Dashboard', 'dashboard'],
     ['custom', 'Custom practice', 'sliders'],
-    ['results', 'Results', 'clipboard'],
     ['statistics', 'Statistics', 'chart'],
   ]],
   ['Library', [
@@ -276,7 +275,7 @@ function navigationLinks(current = '') {
   ).join('')
 }
 function nav() {
-  $('workspace-nav').innerHTML = navigationLinks(route().split('/')[0])
+  $('workspace-nav').innerHTML = navigationLinks(route().startsWith('result/') ? 'statistics' : route().split('/')[0])
 }
 function setPage(s) {
   $('crumb').textContent = s
@@ -351,37 +350,25 @@ const active = () => db.attempts.filter((a) => !a.finished)
 const activeFor = (t) =>
   db.attempts.some((a) => !a.finished && a.topic === t.id)
 const doneFor = (t) => db.attempts.some((a) => a.finished && a.topic === t.id)
-function metrics() {
-  const finished = done(),
-    total = finished.reduce((n, a) => n + a.score.right + a.score.wrong, 0),
-    correct = finished.reduce((n, a) => n + a.score.right, 0)
-  return [
-    ['Topics', fmt(topics.length), 'teal', 'layers'],
-    [
-      'Questions',
-      fmt(questionTopics.size),
-      'blue',
-      'clipboard',
-    ],
-    ['Completed', fmt(finished.length), 'purple', 'checkcircle'],
-    [
-      'Answer accuracy',
-      total ? Math.round((100 * correct) / total) + '%' : '—',
-      'orange',
-      'target',
-    ],
-  ]
-    .map(
-      ([l, v, c, i]) =>
-        '<div class="metric">' +
-        tile(c, i) +
-        '<div><small>' +
-        l +
-        '</small><strong>' +
-        v +
-        '</strong></div></div>',
-    )
-    .join('')
+function recordPage(title,body,back='') {
+  setPage(title)
+  content.innerHTML = `<div class="record-page">${back}<header class="desk-head"><h1>${esc(title)}</h1></header>${body}</div>`
+}
+function recordTabs(label,items) {
+  return `<nav class="record-tabs" aria-label="${esc(label)}">${items.map(([path,title,current]) =>
+    `<a href="#${path}"${current ? ' aria-current="page"' : ''}>${esc(title)}</a>`
+  ).join('')}</nav>`
+}
+function recordSection(title,content) {
+  return `<section class="record-section"><h2>${esc(title)}</h2>${content}</section>`
+}
+function recordRow(title,detail,action) {
+  return `<div class="record-row"><div><strong>${esc(title)}</strong><p>${esc(detail)}</p></div>${action}</div>`
+}
+function recordFigures(figures) {
+  return `<dl class="record-figures">${figures.map(([label,value]) =>
+    `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`
+  ).join('')}</dl>`
 }
 function topicCard(t) {
   const saved = db.saved.includes(t.id)
@@ -425,7 +412,6 @@ function dashboard() {
   setPage('Dashboard')
   const recent = active().at(-1)
   const reviewLinks = [
-    ['results', 'Test results', 'clipboard'],
     ['bookmarks', 'Bookmarks', 'bookmark'],
     ['statistics', 'Statistics', 'chart'],
   ]
@@ -455,11 +441,34 @@ function dashboard() {
       </div>
     </div>`
 }
-function statistics() {
-  setPage('Statistics')
-  content.innerHTML = '<a class="back" href="#dashboard">' + icon('left') + 'Dashboard</a>' +
-    heading('Statistics') + '<div class="metrics">' + metrics() + '</div>' +
-    '<a class="btn" href="#results">View test results</a>'
+function statistics(view) {
+  const history = view === 'results'
+  const finished = done().slice().sort((a,b) => new Date(b.finished) - new Date(a.finished))
+  const tabs = recordTabs('Statistics views', [
+    ['statistics', 'Overview', !history], ['statistics/results', 'Test results', history],
+  ])
+  const emptyHistory = '<p class="record-empty">Finish a test to see your score and review your answers here.</p>'
+  if (history) {
+    const ongoing = active().slice().reverse()
+    recordPage('Statistics', tabs +
+      (ongoing.length ? recordSection('In progress', ongoing.map(sessionRow).join('')) : '') +
+      recordSection('Completed tests', finished.map(resultRow).join('') || emptyHistory))
+    return
+  }
+  const correct = finished.reduce((total,a) => total + a.score.right, 0)
+  const graded = correct + finished.reduce((total,a) => total + a.score.wrong, 0)
+  recordPage('Statistics', tabs +
+    recordSection('Performance', recordFigures([
+      ['Completed tests',fmt(finished.length)], ['Graded answers',fmt(graded)],
+      ['Answer accuracy',graded ? Math.round(100 * correct / graded) + '%' : '—'],
+    ])) +
+    recordSection('Latest result', finished.length ? resultRow(finished[0]) : emptyHistory) +
+    recordSection('Question bank', `<p class="record-caption">${fmt(questionTopics.size)} questions across ${fmt(topics.length)} topics.</p>`))
+}
+function resultRow(a) {
+  const date = new Date(a.finished).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'})
+  return recordRow(a.name, `${date} · ${a.score.right} of ${a.refs.length} correct`,
+    `<a class="btn" href="#result/${esc(a.id)}">View result</a>`)
 }
 function topicsIn(subjectId, systemId) {
   const available = subjects.get(subjectId)?.topics ?? topics
@@ -831,98 +840,41 @@ function custom() {
   picker()
 }
 function marksList() {
-  setPage('Bookmarks')
-  const saved = topics.filter((t) => db.saved.includes(t.id))
-  content.innerHTML =
-    heading('Bookmarks', 'Revisit the topics and questions you saved.') +
-    '<h2 class="section-head">Saved topics · ' +
-    saved.length +
-    '</h2>' +
-    (saved.length
-      ? '<div class="tests">' + saved.map(topicCard).join('') + '</div>'
-      : empty(
-          'No saved topics',
-          'Select Save on any topic card.',
-          'bookmark',
-        )) +
-    '<h2 class="section-head" style="margin-top:24px">Saved questions · ' +
-    db.questions.length +
-    '</h2>' +
-    (db.questions.length
-      ? db.questions
-          .map(
-            (r) =>
-              '<div class="history-item"><div><strong>' +
-              esc(byID.get(r.t)?.title || r.t) +
-              '</strong><p>Question ' +
-              (r.n + 1) +
-              ' · ' +
-              esc(r.q) +
-              '</p></div><div class="row"><button class="btn" data-openq="' +
-              esc(r.t) +
-              '" data-n="' +
-              r.n +
-              '">Open</button><button class="icon-button" data-removeq="' +
-              esc(r.t) +
-              '" data-n="' +
-              r.n +
-              '" aria-label="Remove question bookmark">' +
-              icon('x') +
-              '</button></div></div>',
-          )
-          .join('')
-      : empty(
-          'No saved questions',
-          'Bookmark a question during a session to keep it here.',
-          'bookmark',
-        ))
-}
-function results() {
-  setPage('Results')
-  content.innerHTML =
-    heading(
-      'Results',
-      'Review completed tests and pick up unfinished sessions.',
-    ) +
-    active().map(sessionRow).join('') +
-    (done().length
-      ? done()
-          .slice()
-          .reverse()
-          .map(
-            (a) =>
-              '<div class="history-item"><div><strong>' +
-              esc(a.name) +
-              '</strong><p>' +
-              new Date(a.finished).toLocaleDateString(undefined, {
-                year: 'numeric',
-                month: 'short',
-                day: 'numeric',
-              }) +
-              ' · ' +
-              a.score.right +
-              ' of ' +
-              a.refs.length +
-              ' correct</p></div><button class="btn" data-result="' +
-              a.id +
-              '">View results</button></div>',
-          )
-          .join('')
-      : empty(
-          'No completed tests yet',
-          'Your score and answer review will appear when you finish a test.',
-          'chart',
-        ))
+  const showTopics = route() === 'bookmarks/topics'
+  const saved = topics.filter(t => db.saved.includes(t.id))
+  const tabs = recordTabs('Bookmark collections', [
+    ['bookmarks', `Questions (${fmt(db.questions.length)})`, !showTopics],
+    ['bookmarks/topics', `Topics (${fmt(saved.length)})`, showTopics],
+  ])
+  let rows
+  if (showTopics) {
+    rows = saved.map(t => recordRow(t.title, `${fmt(t.refs.length)} questions`,
+      `<div class="record-actions"><a class="btn" href="#test/${esc(t.id)}">Open</a>
+        <button class="icon-button" data-save="${esc(t.id)}" aria-label="Remove bookmark for ${esc(t.title)}">${icon('x')}</button></div>`)).join('')
+  } else {
+    rows = db.questions.map(r => {
+      const title = byID.get(r.t)?.title || r.t
+      return recordRow(title, `Question ${r.n + 1}${r.q ? ' · ' + r.q : ''}`,
+        `<div class="record-actions"><button class="btn" data-openq="${esc(r.t)}" data-n="${esc(r.n)}">Open</button>
+          <button class="icon-button" data-removeq="${esc(r.t)}" data-n="${esc(r.n)}" aria-label="Remove bookmark for question ${r.n + 1} in ${esc(title)}">${icon('x')}</button></div>`)
+    }).join('')
+  }
+  const hint = showTopics ? 'Select Save on a topic to revisit it here.' : 'Choose Save question during a session to revisit it here.'
+  recordPage('Bookmarks', tabs + recordSection(showTopics ? 'Saved topics' : 'Saved questions',
+    rows || `<p class="record-empty">${hint}</p>`))
 }
 function dataPage() {
-  setPage('My data')
-  content.innerHTML =
-    heading('My data', 'Progress and bookmarks are stored in this browser.') +
-    '<section class="panel"><h2>Study backup</h2><p class="storage-note">Export your sessions, results, bookmarks and preferences. Restore a backup to move them to another browser.</p><div class="data-actions">' +
-    button('Export backup', 'export', '', 'download') +
-    button('Restore backup', 'restore', '', 'upload') +
-    (db.feedback.length ? button('Export question feedback', 'export-feedback') : '') +
-    '<input type="file" accept=".json,application/json" id="backup-file" hidden></div></section><section class="panel"><h2>Question source</h2><p class="storage-note">This site includes the Dr. Reason AMBOSS Combined question collection. Tests are cached on this device when browser storage is available.</p></section>'
+  const backup = recordRow('Export a backup', 'Download your sessions, results, notes, bookmarks and settings.',
+    button('Export backup', 'export', '', 'download')) +
+    recordRow('Restore from a file', 'Choose a Casequire backup to restore your study data in this browser.',
+      button('Restore backup', 'restore', '', 'upload')) +
+    '<input type="file" accept=".json,application/json" id="backup-file" hidden>'
+  const feedback = db.feedback.length ? recordSection('Question feedback',
+    recordRow('Saved feedback', `${fmt(db.feedback.length)} feedback entries on this device.`,
+      button('Export feedback', 'export-feedback', '', 'download'))) : ''
+  recordPage('My data', recordSection('Study backup',
+    '<p class="record-caption">Your progress is stored in this browser.</p>' + backup) + feedback +
+    recordSection('Question source', '<p class="record-caption">Dr. Reason AMBOSS Combined question collection. Tests are cached on this device when browser storage is available.</p>'))
 }
 let storePromise
 function dataStore() {
@@ -1442,7 +1394,7 @@ function resetQuestionView() {
   quizView.reviewExpanded = null
 }
 async function showQuestion(a, review, version) {
-  if (!a) return go('results')
+  if (!a) return go('statistics/results')
   if (!review && a.finished) return go('result/' + a.id)
   if (review && !a.finished) return go('session/' + a.id)
   setPage(review ? 'Answer review' : 'Questions')
@@ -1545,30 +1497,23 @@ function askFinish() {
   )
 }
 function summary(a) {
-  if (!a || !a.finished) return go('results')
-  setPage('Test result')
+  if (!a || !a.finished) return go('statistics/results')
   const s = a.score
   const revealed = Object.entries(a.studyReview || {}).filter(([index, state]) =>
     state.shown && !a.answers[index],
   ).length
-  content.innerHTML =
-    heading(a.name, 'Completed ' + new Date(a.finished).toLocaleString()) +
-    '<section class="panel"><div class="eyebrow">Test result</div><div class="score">' +
-    Math.round((s.right / a.refs.length) * 100) +
-    '%</div><p class="dim">' +
-    s.marks +
-    ' of ' +
-    a.refs.length * 4 +
-    ' marks</p><div class="summary-pills">' +
-    tag(s.right + ' correct', 'checkcircle') +
-    tag(s.wrong + ' incorrect', 'x') +
-    tag(s.blank + ' unanswered', 'file') +
-    (revealed ? tag(revealed + ' revealed without answering', 'eye') : '') +
-    (s.ungraded ? tag(s.ungraded + ' ungraded', 'file') : '') +
-    '</div><div class="actions">' +
-    button('Review answers', 'review', 'primary', 'book') +
-    button('All results', 'results') +
-    '</div></section>'
+  const breakdown = [['Correct',s.right],['Incorrect',s.wrong],['Unanswered',s.blank]]
+  if (s.ungraded) breakdown.push(['Ungraded',s.ungraded])
+  const details = `<dl class="record-breakdown">${breakdown.map(([label,value]) =>
+    `<div><dt>${label}</dt><dd>${fmt(value)}</dd></div>`
+  ).join('')}</dl>`
+  recordPage(a.name,
+    `<p class="record-caption">Completed ${esc(new Date(a.finished).toLocaleString())}</p>` +
+    recordFigures([['Correct overall',Math.round(100 * s.right / a.refs.length) + '%'],
+      ['Marks',`${s.marks} / ${a.refs.length * 4}`],['Questions',fmt(a.refs.length)]]) +
+    recordSection('Answer breakdown', details + (revealed ? `<p class="record-caption">Revealed without answering: ${fmt(revealed)}</p>` : '')) +
+    button('Review answers', 'review', 'primary', 'book'),
+    `<a class="back" href="#statistics/results">${icon('left')}Test results</a>`)
 }
 function settings() {
   modal(
@@ -1826,7 +1771,7 @@ function render() {
     case 'dashboard':
       return id ? browseTests(id, source) : dashboard()
     case 'statistics':
-      return statistics()
+      return statistics(id)
     case 'library':
       return renderLibrary(route().slice('library/'.length))
     case 'custom':
@@ -1834,7 +1779,8 @@ function render() {
     case 'bookmarks':
       return marksList()
     case 'results':
-      return results()
+      history.replaceState(null, '', '#statistics/results')
+      return statistics('results')
     case 'data':
       return dataPage()
     case 'test':
@@ -1853,7 +1799,6 @@ function action(type) {
   switch (type) {
     case 'dashboard':
     case 'custom':
-    case 'results':
       return go(type)
     case 'search':
       return searchDialog()
