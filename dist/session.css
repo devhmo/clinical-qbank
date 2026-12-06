@@ -357,7 +357,16 @@ dialog.session-drawer {
 .overflow-tools[aria-expanded='true'] { background: var(--soft); color: var(--accent); }
 .question-actions button:focus-visible { outline-offset: -3px; }
 .question-actions hr { border: 0; border-top: 1px solid var(--reader-rule); margin: 4px 0; }
-.labs-open .reader-secondary > button { display: none; }
+.reader-secondary {
+  --reader-toolbar-action: inline-flex;
+  --reader-toolbar-fallback: none;
+}
+.reader-secondary > button.plain { display: var(--reader-toolbar-action); }
+.question-actions .toolbar-fallback { display: var(--reader-toolbar-fallback); }
+.labs-open .reader-secondary {
+  --reader-toolbar-action: none;
+  --reader-toolbar-fallback: flex;
+}
 @media (max-width: 670px) {
   .session-header { padding-bottom: 12px; }
   .session-search { min-height: 38px; }
@@ -367,7 +376,10 @@ dialog.session-drawer {
   .question-sheet .question-tools { gap: 0 5px; padding-inline: var(--reader-pad); }
   .question-tools > div { gap: 0 clamp(5px, 2vw, 12px); }
   .question-sheet .question-tools .plain { font-size: .71rem; }
-  .reader-secondary > button { display: none; }
+  .reader-secondary {
+    --reader-toolbar-action: none;
+    --reader-toolbar-fallback: flex;
+  }
   .question-sheet .option { min-height: 36px; }
   .question-sheet .strike-choice { right: 8px; min-width: 32px; }
   .session-footer { grid-template-columns: minmax(max-content, 37%) 1fr 1fr; }

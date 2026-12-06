@@ -16,7 +16,9 @@ function toggleQuestionActions(open, restoreFocus = false) {
   const openAbove = spaceAbove >= Math.min(panel.scrollHeight, spaceBelow)
   panel.classList.toggle('opens-below', !openAbove)
   panel.style.maxHeight = Math.max(80, openAbove ? spaceAbove : spaceBelow) + 'px'
-  panel.querySelector('button').focus({ preventScroll: true })
+  const firstVisible = [...panel.querySelectorAll('button:not(:disabled)')]
+    .find((button) => button.getClientRects().length)
+  firstVisible?.focus({ preventScroll: true })
 }
 
 'use strict'

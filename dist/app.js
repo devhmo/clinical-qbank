@@ -1310,17 +1310,18 @@ function question(a, review = false) {
     '>' + (symbol ? icon(symbol) : '') + esc(label) + '</button>'
   const ankiReady = labels.length && (review || (studyTools && (ans || state?.shown)))
   const marked = currentQKey(qRef(a).t, qRef(a).n)
-  const menuItem = (label, name, symbol, disabled = false, pressed) =>
-    '<button type="button" data-act="' + name + '"' + (disabled ? ' disabled' : '') +
+  const menuItem = (label, name, symbol, { disabled, pressed, toolbarFallback } = {}) =>
+    '<button type="button" data-act="' + name + '"' +
+    (toolbarFallback ? ' class="toolbar-fallback"' : '') + (disabled ? ' disabled' : '') +
     (pressed === undefined ? '' : ' aria-pressed="' + pressed + '"') + '>' + icon(symbol) + esc(label) + '</button>'
   const more = '<div class="question-overflow"><button class="plain overflow-tools" type="button" aria-label="More actions" ' +
     'aria-expanded="false" aria-controls="question-actions" data-act="question-menu">' + icon('more') + '</button>' +
     '<div id="question-actions" class="question-actions" role="group" aria-label="Question actions" hidden>' +
-    menuItem(note ? 'Edit notes' : 'Add notes', 'notes', 'note') +
-    menuItem('Mark', 'flag', 'flag', false, flag) +
+    menuItem(note ? 'Edit notes' : 'Add notes', 'notes', 'note', { toolbarFallback: true }) +
+    menuItem('Mark', 'flag', 'flag', { toolbarFallback: true, pressed: flag }) +
     menuItem(marked ? 'Remove bookmark' : 'Save question', 'qmark', 'bookmark') +
     menuItem('Share question', 'share-question', 'upload') +
-    (studyTools ? menuItem('Get Anki card', 'anki', 'star', !ankiReady) : '') +
+    (studyTools ? menuItem('Get Anki card', 'anki', 'star', { toolbarFallback: true, disabled: !ankiReady }) : '') +
     '<hr>' + '<button type="button" data-feedback="">' + icon('feedback') + 'Give feedback</button>' +
     menuItem('Copy question ID', 'copy-qid', 'link') +
     (!a.finished ? menuItem('Finish session', 'finish', 'checkcircle') : '') + '</div></div>'
