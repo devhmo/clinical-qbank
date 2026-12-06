@@ -283,7 +283,7 @@ function nav() {
 }
 function setPage(s) {
   $('crumb').textContent = s
-  document.title = s + ' · Clinical QBank'
+  document.title = s + ' · Casequire'
   nav()
   theme()
 }
@@ -409,17 +409,36 @@ function sessionRow(a) {
 function dashboard() {
   setPage('Dashboard')
   const recent = active().at(-1)
-  content.innerHTML =
-    '<div class="home-page"><section class="hero"><div class="hero-copy">' +
-    '<h1>Clinical question bank</h1><div class="row">' +
-    '<a class="btn primary" href="#library">Practice by subject</a>' +
-    '<a class="btn lime" href="#custom">Create a test</a>' +
-    '</div></div><div class="hero-art" aria-hidden="true"><img src="assets/heart.webp" alt=""></div></section>' +
-    (recent ? '<section class="home-section"><h2>Continue studying</h2>' + sessionRow(recent) + '</section>' : '') +
-    '<section class="home-section"><h2>My activity</h2><div class="home-links">' +
-    [['statistics', 'Statistics', 'chart'], ['results', 'Test results', 'clipboard'], ['bookmarks', 'Bookmarks', 'bookmark']]
-      .map(([path, name, symbol]) => '<a href="#' + path + '">' + icon(symbol) + esc(name) + '</a>').join('') +
-    '</div></section></div>'
+  const reviewLinks = [
+    ['results', 'Test results', 'clipboard'],
+    ['bookmarks', 'Bookmarks', 'bookmark'],
+    ['statistics', 'Statistics', 'chart'],
+  ]
+  content.innerHTML = `
+    <div class="study-desk">
+      <header class="desk-head">
+        <h1>Question bank</h1>
+        <a class="btn desk-create" href="#custom">${icon('plus')}Create a test</a>
+      </header>
+      ${recent ? '<section class="desk-resume"><h2>Continue studying</h2>' + sessionRow(recent) + '</section>' : ''}
+      <div class="desk-columns">
+        <section class="desk-practice">
+          <h2>Practice</h2>
+          <a class="desk-entry" href="#library">
+            ${icon('book')}<span><strong>Practice by subject</strong><small>Browse subjects, systems and topics.</small></span>
+          </a>
+          <button type="button" class="desk-entry" data-act="search">
+            ${icon('search')}<span><strong>Find a question</strong><small>Search by topic name or question ID.</small></span>
+          </button>
+        </section>
+        <section class="desk-review">
+          <h2>Review</h2>
+          ${reviewLinks.map(([path, label, symbol]) =>
+            '<a class="desk-entry" href="#' + path + '">' + icon(symbol) + label + '</a>'
+          ).join('')}
+        </section>
+      </div>
+    </div>`
 }
 function statistics() {
   setPage('Statistics')
@@ -888,7 +907,7 @@ function dataPage() {
     button('Export backup', 'export', '', 'download') +
     button('Restore backup', 'restore', '', 'upload') +
     (db.feedback.length ? button('Export question feedback', 'export-feedback') : '') +
-    '<input type="file" accept=".json,application/json" id="backup-file" hidden></div></section><section class="panel"><h2>Question source</h2><p class="storage-note">This site includes the Dr. Reason AMBOSS Combined question collection. Tests are cached on this device when browser storage is available.</p></section><section class="panel"><h2>Illustration credit</h2><p class="storage-note">Human Heart by Ryan Kissinger, NIAID BioArt. Adapted in green for the dashboard.</p></section>'
+    '<input type="file" accept=".json,application/json" id="backup-file" hidden></div></section><section class="panel"><h2>Question source</h2><p class="storage-note">This site includes the Dr. Reason AMBOSS Combined question collection. Tests are cached on this device when browser storage is available.</p></section>'
 }
 let storePromise
 function dataStore() {
@@ -1351,7 +1370,7 @@ function question(a, review = false) {
   content.innerHTML =
     '<header class="session-header"><div class="session-brandbar">' +
     '<button id="question-menu-button" data-act="palette" aria-haspopup="dialog" aria-label="Open session navigation">' +
-    icon('menu') + '</button><div class="reader-identity"><img src="assets/mark.svg" alt="" width="30" height="30"><div><b>Clinical QBank</b><span>' + (review ? 'Answer review' : a.mode === 'exam' ? 'Exam mode' : 'Study mode') +
+    icon('menu') + '</button><div class="reader-identity"><img src="assets/mark.svg?v=casequire" alt="" width="30" height="30"><div><b>Casequire</b><span>' + (review ? 'Answer review' : a.mode === 'exam' ? 'Exam mode' : 'Study mode') +
     '</span></div></div></div><button class="session-search" data-act="search">' + icon('search') + 'Search question bank</button></header>' +
     '<article class="question-sheet"><header class="sheet-meta"><h1>' + esc(a.name) + '</h1><span>' +
     (a.at + 1) + ' / ' + a.refs.length + '</span>' +
@@ -1613,7 +1632,7 @@ function downloadFile(data, name, type) {
 }
 function exportData() {
   downloadFile(JSON.stringify({ app: 'clinical-qbank', version: 1, data: db }),
-    'clinical-qbank-backup.json', 'application/json')
+    'casequire-backup.json', 'application/json')
 }
 function validRef(r) {
   return (
@@ -1626,7 +1645,7 @@ function validRef(r) {
 }
 function validBackup(raw) {
   if (raw?.app !== 'clinical-qbank' || raw.version !== 1)
-    throw Error('Choose a Clinical QBank backup file.')
+    throw Error('Choose a Casequire backup file.')
   const d = raw.data
   if (
     !d ||
@@ -1993,7 +2012,7 @@ function action(type) {
       }
       return
     case 'export-feedback':
-      downloadFile(JSON.stringify(db.feedback, null, 2), 'clinical-qbank-feedback.json', 'application/json')
+      downloadFile(JSON.stringify(db.feedback, null, 2), 'casequire-feedback.json', 'application/json')
       return
     case 'keys':
       quizKeys = content.querySelector('[data-act="keys"]')?.getAttribute('aria-pressed') !== 'true'

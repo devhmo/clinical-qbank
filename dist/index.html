@@ -3,33 +3,31 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <meta name="theme-color" content="#103e39" />
-    <title>Dashboard · Clinical QBank</title>
+    <meta name="theme-color" content="#fdfdfc" />
+    <title>Dashboard · Casequire</title>
     <meta
       name="description"
-      content="Browse clinical tests, build practice sessions and review your progress."
+      content="Casequire is a clinical question bank for subject-based practice, custom tests and answer review."
     />
-    <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="style.css?v=organized-home" />
+    <link rel="icon" href="assets/mark.svg?v=casequire" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css?v=casequire" />
     <link rel="stylesheet" href="library.css?v=practice-fixes" />
     <link rel="stylesheet" href="session.css?v=inline-notes" />
     <script defer src="icons.js?v=inline-notes"></script>
     <script defer src="lab-values.js?v=lab-reference-2"></script>
-    <script defer src="question-tools.js?v=inline-notes"></script>
+    <script defer src="question-tools.js?v=casequire"></script>
     <script defer src="library.js?v=practice-fixes"></script>
     <script defer src="session-controls.js?v=toolbar-overflow"></script>
     <script defer src="reader-notes.js"></script>
-    <script defer src="app.js?v=inline-notes"></script>
+    <script defer src="app.js?v=casequire"></script>
   </head>
   <body>
     <a href="#content" class="skip">Skip to content</a>
     <div class="scrim" id="scrim" hidden></div>
     <aside id="sidebar">
-      <a class="brand" href="#dashboard" aria-label="Clinical QBank dashboard"
-        ><img src="assets/mark.svg" alt="" /><span
-          >Clinical <b>QBank</b></span
-        ></a
-      >
+      <a class="brand" href="#dashboard" aria-label="Casequire dashboard">
+        <img src="assets/mark.svg?v=casequire" alt="" /><span>Casequire</span>
+      </a>
       <button type="button" id="close-nav" class="icon-button mobile" data-act="close-nav" aria-label="Close navigation"><i data-icon="x"></i></button>
       <nav aria-label="Main navigation">
         <p class="nav-label">Workspace</p>
@@ -43,13 +41,6 @@
         <button class="nav-btn" data-act="settings">
           <i data-icon="settings"></i>Display settings
         </button>
-        <div class="profile">
-          <span class="avatar"><i data-icon="user"></i></span
-          ><span
-            ><strong>Personal workspace</strong
-            ><small>Private study space</small></span
-          >
-        </div>
       </div>
     </aside>
     <div id="workspace">
@@ -65,7 +56,7 @@
             <i data-icon="menu"></i></button
           ><i data-icon="panel" class="desktop"></i
           ><span class="desktop">Workspace</span
-          ><span class="slash desktop">/</span><b id="crumb">Dashboard</b>
+          ><span class="slash desktop">/</span><b id="crumb">Dashboard</b><a class="compact-brand" href="#dashboard">Casequire</a>
         </div>
         <div class="toolbar">
           <button class="search-launch" data-act="search" aria-label="Search question bank">

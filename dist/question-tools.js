@@ -202,7 +202,7 @@ function exportAnki(q) {
   ).join('<br>')
   const rationale = correct.map((label) => guidance.options.get(label) || '').join('<br>')
   const back = (answer || esc(clean(q.correct_answer))) + '<br><br>' + (rationale || guidance.general)
-  const filename = 'clinical-qbank-' + q.id.replace(/[^\w-]/g, '_') + '-anki.txt'
+  const filename = 'casequire-' + q.id.replace(/[^\w-]/g, '_') + '-anki.txt'
   downloadFile('#separator:Tab\n#html:true\n"' + format(front) + '"\t"' + format(back) + '"\n', filename, 'text/plain;charset=utf-8')
   notice('Anki card downloaded')
 }
