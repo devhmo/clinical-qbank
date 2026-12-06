@@ -163,38 +163,27 @@ function showLabs() {
   syncLabLayout()
   updateLabs()
 }
-function questionEditor(q, kind, section = '') {
-  const isNote = kind === 'note'
-  const note = isNote ? db.notes.find((entry) => entry.q === q.id)?.text || '' : ''
+function questionEditor(q, section = '') {
   const subject = section === 'tip' ? 'Attending tip' : section ? 'Option ' + section : 'Question'
-  modal(isNote ? 'Question notes' : 'Feedback · ' + subject,
-    '<form id="question-editor" data-kind="' + kind + '" data-qid="' + esc(q.id) +
-    '" data-section="' + esc(section) + '"><label for="question-text">' +
-    (isNote ? 'Your notes' : 'Describe the issue') +
-    '</label><textarea id="question-text" name="text" rows="6" maxlength="4000"' +
-    (isNote ? '' : ' required') + '>' + esc(note) + '</textarea><p class="hint">' +
-    (isNote ? 'Saved on this device and included in your study backup.' :
-      'Saved on this device. Export your feedback from My data to share it.') +
-    '</p><div class="modal-actions"><button type="button" class="btn" data-act="close">Cancel</button>' +
-    '<button class="btn primary" type="submit">' + (isNote ? 'Save notes' : 'Save feedback') + '</button></div></form>')
+  modal('Feedback · ' + subject,
+    '<form id="question-editor" data-qid="' + esc(q.id) + '" data-section="' + esc(section) +
+    '"><label for="question-text">Describe the issue</label>' +
+    '<textarea id="question-text" name="text" rows="6" maxlength="4000" required></textarea>' +
+    '<p class="hint">Saved on this device. Export your feedback from My data to share it.</p>' +
+    '<div class="modal-actions"><button type="button" class="btn" data-act="close">Cancel</button>' +
+    '<button class="btn primary" type="submit">Save feedback</button></div></form>')
   $('question-text').focus()
 }
 
 function saveQuestionEditor(form) {
   const q = form.dataset.qid
-  if (!qindex.has(q.toLowerCase())) return
   const text = new FormData(form).get('text').trim()
-  if (form.dataset.kind === 'note') {
-    db.notes = db.notes.filter((entry) => entry.q !== q)
-    if (text) db.notes.push({ q, text })
-  } else {
-    if (!text) return
-    db.feedback.push({ q, section: form.dataset.section, text, at: Date.now() })
-  }
-  save()
+  if (!qindex.has(q.toLowerCase()) || !text) return
+  const feedback = [...db.feedback, { q, section: form.dataset.section, text, at: Date.now() }]
+  if (!save({ ...db, feedback })) return
+  db.feedback = feedback
   dialog.close()
-  notice(form.dataset.kind === 'note' ? 'Notes saved' : 'Feedback saved on this device')
-  render()
+  notice('Feedback saved on this device')
 }
 
 function validQuestionEntry(entry) {

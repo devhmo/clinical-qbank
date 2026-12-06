@@ -1,4 +1,8 @@
 const paths = {
+  'numbered-list': '<path d="M9 6h12M9 12h12M9 18h12M3 8h2V4L3 5m0 7c0-2 4-2 3 0l-3 3h3m-3 3h2l-1 1c3 0 2 3-1 2"/>',
+  undo: '<path d="M3 11h11a6 6 0 0 1 6 6M3 11l5-5m-5 5 5 5"/>',
+  redo: '<path d="M21 11H10a6 6 0 0 0-6 6m17-6-5-5m5 5-5 5"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m4 17 5-4 3 2 4-5 4 4"/>',
   note: '<path d="M4 20h16M5 16l1-4L16 2l4 4-10 10-5 1zM14 4l4 4"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 0 1 5.4 1c0 2-2.7 2.4-2.7 4m0 3h.01"/>',
   star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3z"/>',

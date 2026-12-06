@@ -32,11 +32,13 @@ try {
 } catch {
   db = blank()
 }
-function save() {
+function save(state = db) {
   try {
-    localStorage.setItem(key, JSON.stringify(db))
+    localStorage.setItem(key, JSON.stringify(state))
+    return true
   } catch {
     notice('Browser storage is full. Export your progress from My data.')
+    return false
   }
 }
 let topics = [],
@@ -1298,7 +1300,9 @@ function question(a, review = false) {
   const guidance = studyTools ? questionGuidance(q) : null
   const keyAvailable = studyTools && /class=["'][^"']*Highlight/i.test(q.raw_text || '')
   const hasTimer = a.deadline && !a.finished
-  const note = db.notes.some((entry) => entry.q === q.id)
+  const note = db.notes.find((entry) => entry.q === q.id)
+  const existingNotes = $('question-notes')
+  const liveEditor = existingNotes?.dataset.question === q.id && existingNotes.querySelector('form')
   const highlight = quizKeys ?? show
   const tipOpen = quizView.tip ?? show
   const activeQuestion = a.id + '/' + a.at
@@ -1356,6 +1360,7 @@ function question(a, review = false) {
     readerFontControl() + '</header>' +
     '<div class="stem">' + (q.raw_text ? rich(q.raw_text, highlight && keyAvailable) : esc(clean(q.text))) +
     '</div>' + media(q.question_images, 'Question image') +
+    '<div id="question-notes" data-question="' + esc(q.id) + '">' + savedNoteMarkup(note) + '</div>' +
     '<div class="question-tools" role="group" aria-label="Question tools"><div>' +
     (keyAvailable ? tool('Key info', 'keys', 'list', highlight) : '') +
     (guidance?.tip ? tool('Attending tip', 'tip', 'help', tipOpen) : '') +
@@ -1383,6 +1388,7 @@ function question(a, review = false) {
     '<button aria-label="Previous question" data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' + icon('left') + '<span>Previous</span></button>' +
     (last ? button(review || a.mode === 'study' ? 'See analysis' : 'Finish exam', review ? 'summary' : 'finish', 'advance')
       : '<button class="advance" aria-label="' + (ans || review ? 'Next' : 'Skip') + ' question" data-jump="' + (a.at + 1) + '"><span>' + (ans || review ? 'Next' : 'Skip') + '</span> ' + icon('right') + '</button>') + '</nav>'
+  if (liveEditor) $('question-notes').replaceWith(existingNotes)
   updateExplanationToggle()
   updateReaderFont()
   rememberQuestionPreview(a, q)
@@ -1700,7 +1706,7 @@ function validBackup(raw) {
       q: byID.get(r.t).ids[r.n],
     })),
     attempts: d.attempts,
-    notes: Array.isArray(d.notes) ? d.notes.filter(validQuestionEntry) : [],
+    notes: Array.isArray(d.notes) ? d.notes.filter(validQuestionEntry).map(restoredNote) : [],
     feedback: Array.isArray(d.feedback) ? d.feedback.filter((entry) =>
       validQuestionEntry(entry) && typeof entry.section === 'string' && Number.isFinite(entry.at),
     ) : [],
@@ -1890,7 +1896,7 @@ function action(type) {
     case 'labs':
       return showLabs()
     case 'notes':
-      if (a && qData(a)) questionEditor(qData(a), 'note')
+      if (a && qData(a)) showNoteEditor(qData(a))
       return
     case 'anki':
       if (a && qData(a) && (a.finished || (a.mode === 'study' &&
@@ -2003,10 +2009,10 @@ function action(type) {
     case 'restore':
       return $('backup-file')?.click()
     case 'confirm-restore':
-      if (restoreCandidate) {
+      if (restoreCandidate && save(restoreCandidate)) {
+        activeStudyClock = null
         db = restoreCandidate
         restoreCandidate = null
-        save()
         dialog.close()
         expire()
         render()
@@ -2043,7 +2049,7 @@ document.addEventListener('click', (e) => {
   if (d.fontSize) return setReaderFontSize(d.fontSize)
   if (d.feedback !== undefined) {
     const a = currentA()
-    if (a && qData(a)) questionEditor(qData(a), 'feedback', d.feedback)
+    if (a && qData(a)) questionEditor(qData(a), d.feedback)
     return
   }
   if (d.topic) {
@@ -2240,6 +2246,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (compactLabs.matches || e.target.closest('#lab-pane')) return
   }
+  if (e.target.closest('.note-editor')) return
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     if (topics.length && !dialog.open) {
@@ -2307,7 +2314,7 @@ window.addEventListener('storage', (event) => {
       else activeStudyClock = null
     }
     expire()
-    if (!dialog.open) {
+    if (!dialog.open && !$('question-notes')?.querySelector('form')) {
       if (route() === 'custom' && $('builder')) {
         theme()
         pickSummary()
