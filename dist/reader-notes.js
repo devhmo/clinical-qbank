@@ -4,7 +4,14 @@ const noteTextLimit = 4000
 const noteMarkupLimit = 32000
 const noteImageLimit = 4
 const noteImageSize = 180000
-const noteTags = new Set(['b', 'strong', 'i', 'em', 'u', 'div', 'p', 'br', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'blockquote'])
+const noteTags = new Set(['b', 'strong', 'i', 'em', 'u', 'div', 'p', 'br', 'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'code', 'pre', 'del', 's', 'sub', 'sup', 'a', 'hr', 'table', 'thead', 'tbody', 'tr', 'td', 'th'])
+
+const noteMarkers = {
+  ul: { disc: '• Solid circle', circle: '◦ Open circle', square: '▪ Square' },
+  ol: { decimal: '1. 2. 3.', 'lower-alpha': 'a. b. c.', 'upper-alpha': 'A. B. C.',
+    'lower-roman': 'i. ii. iii.', 'upper-roman': 'I. II. III.' },
+}
+const orderedTypes = { '1': 'decimal', a: 'lower-alpha', A: 'upper-alpha', i: 'lower-roman', I: 'upper-roman' }
 
 function cleanNoteMarkup(html) {
   const source = document.createElement('template')
@@ -12,13 +19,46 @@ function cleanNoteMarkup(html) {
   function walk(node) {
     if (node.nodeType === Node.TEXT_NODE) return esc(node.textContent)
     if (node.nodeType !== Node.ELEMENT_NODE) return ''
-    const tag = node.localName
+    let tag = node.localName
     if (['script', 'style', 'iframe', 'object', 'svg', 'template'].includes(tag)) return ''
-    if (tag === 'br') return '<br>'
-    const contents = Array.from(node.childNodes, walk).join('')
-    return noteTags.has(tag) ? '<' + tag + '>' + contents + '</' + tag + '>' : contents
+    if (tag === 'br' || tag === 'hr') return '<' + tag + '>'
+    let contents = Array.from(node.childNodes, walk).join('')
+    const style = node.style
+    if (!['b', 'strong'].includes(tag) && (style.fontWeight === 'bold' || Number(style.fontWeight) >= 600))
+      contents = '<strong>' + contents + '</strong>'
+    if (!['i', 'em'].includes(tag) && style.fontStyle === 'italic') contents = '<em>' + contents + '</em>'
+    if (tag !== 'u' && style.textDecoration.includes('underline')) contents = '<u>' + contents + '</u>'
+    if (node.getAttribute('role') === 'heading' && /^[1-6]$/.test(node.getAttribute('aria-level')))
+      tag = 'h' + node.getAttribute('aria-level')
+    if (tag === 'a') {
+      const href = node.getAttribute('href') || ''
+      return /^https?:\/\//i.test(href) ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">' +
+        contents + '</a>' : contents
+    }
+    let attrs = ''
+    if (tag === 'ul' || tag === 'ol') {
+      const type = node.getAttribute('type')
+      const marker = style.listStyleType || (tag === 'ol' ? orderedTypes[type] : type)
+      if (Object.hasOwn(noteMarkers[tag], marker)) attrs += ' style="list-style-type:' + marker + '"'
+      const start = node.getAttribute('start')
+      if (tag === 'ol' && /^-?\d{1,7}$/.test(start)) attrs += ' start="' + start + '"'
+    }
+    return noteTags.has(tag) ? '<' + tag + attrs + '>' + contents + '</' + tag + '>' : contents
   }
   return Array.from(source.content.childNodes, walk).join('')
+}
+
+// Some editors copy Markdown inside an unformatted HTML wrapper as well as text/plain.
+function noteClipboardMarkup(clipboard) {
+  const html = clipboard.getData('text/html')
+  const safe = html && cleanNoteMarkup(html)
+  const plain = clipboard.getData('text/markdown') || clipboard.getData('text/plain')
+  const hasMarkdown = /^ {0,3}(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>\s|`{3})/m.test(plain) ||
+    /(?:\*\*[^\n]+?\*\*|__[^\n]+?__|\*[^*\n]+?\*|(?:^|\s)_[^_\n]+?_(?=\s|$)|\[[^\]]+\]\([^)]+\))/.test(plain)
+  if (safe && (!hasMarkdown || /<(?:h[1-6]|ul|ol|li|strong|b|em|i|u|a|blockquote|code)(?:[ >])/i.test(safe))) return safe
+  if (!hasMarkdown) return safe
+  const markdown = new marked.Marked({ breaks: true, renderer: { html(token) { return esc(token.text) } } })
+  return cleanNoteMarkup(markdown.parse(plain))
 }
 
 function validNoteImage(value) {
@@ -106,10 +146,10 @@ function showNoteEditor(question) {
   const formatMenu = (label, symbol, choices) =>
     '<details class="note-tool-menu"><summary aria-label="' + label + '" title="' + label + '">' +
     symbol + icon('chevron') + '</summary><div class="choices">' + choices + '</div></details>'
-  const listTool = (command, label, symbol) =>
+  const listTool = (command, label, symbol, tag) =>
     '<div class="note-list-tools">' + toolbarButton(command, label, icon(symbol)) +
-    formatMenu(label + ' options', '', formatChoice(command, label) +
-      formatChoice('indent', 'Increase indent') + formatChoice('outdent', 'Decrease indent')) + '</div>'
+    formatMenu(label + ' options', '', Object.entries(noteMarkers[tag])
+      .map(([value, name]) => formatChoice(command, name, value)).join('')) + '</div>'
   slot.innerHTML =
     '<form class="note-editor" aria-label="Edit question notes">' +
     '<p class="note-toolbar-help">Alt + F10 (Windows) or Fn + Option + F10 (Mac) to focus the toolbar</p>' +
@@ -117,8 +157,10 @@ function showNoteEditor(question) {
     toolbarButton('bold', 'Bold', '<b>B</b>') +
     toolbarButton('italic', 'Italic', '<i>I</i>') +
     toolbarButton('underline', 'Underline', '<u>U</u>') +
-    listTool('insertUnorderedList', 'Bulleted list', 'list') +
-    listTool('insertOrderedList', 'Numbered list', 'numbered-list') +
+    listTool('insertUnorderedList', 'Bulleted list', 'list', 'ul') +
+    listTool('insertOrderedList', 'Numbered list', 'numbered-list', 'ol') +
+    toolbarButton('outdent', 'Decrease indent', icon('outdent')) +
+    toolbarButton('indent', 'Increase indent', icon('indent')) +
     formatMenu('Paragraph style', '¶', [['p', 'Normal'], ['h2', 'Heading 2'], ['h3', 'Heading 3'],
       ['h4', 'Heading 4']].map(([value, label]) => formatChoice('formatBlock', label, value)).join('')) +
     toolbarButton('undo', 'Undo', icon('undo')) +
@@ -154,7 +196,19 @@ function showNoteEditor(question) {
       current.removeAllRanges()
       current.addRange(selection)
     }
-    document.execCommand(command, false, value)
+    if (value && ['insertOrderedList', 'insertUnorderedList'].includes(command)) {
+      const tag = command === 'insertOrderedList' ? 'ol' : 'ul'
+      const selectedList = () => {
+        const node = document.getSelection()?.anchorNode
+        const element = node?.nodeType === 1 ? node : node?.parentElement
+        return editor.contains(element) ? element?.closest('ol,ul') : null
+      }
+      if (selectedList()?.localName !== tag) document.execCommand(command, false, null)
+      const list = selectedList()
+      if (list?.localName === tag && Object.hasOwn(noteMarkers[tag], value)) list.style.listStyleType = value
+    } else {
+      document.execCommand(command, false, value)
+    }
     rememberSelection()
   }
   function showMessage(text = '') {
@@ -243,10 +297,19 @@ function showNoteEditor(question) {
     const image = [...event.clipboardData.files].find((file) => file.type.startsWith('image/'))
     if (image) attachImage(image)
     else {
-      const markup = event.clipboardData.getData('text/html')
-      const safe = markup && markup.length <= noteMarkupLimit && cleanNoteMarkup(markup)
-      if (safe) document.execCommand('insertHTML', false, safe)
-      else document.execCommand('insertText', false, event.clipboardData.getData('text/plain'))
+      const safe = noteClipboardMarkup(event.clipboardData)
+      if (safe) {
+        const current = document.getSelection()
+        if (current?.rangeCount && !current.isCollapsed &&
+            current.toString().replace(/\s/g, '') === editor.textContent.replace(/\s/g, '')) {
+          // Chromium otherwise merges pasted lists into the first selected heading.
+          current.selectAllChildren(editor)
+          document.execCommand('delete', false, null)
+          editor.replaceChildren()
+          current.collapse(editor, 0)
+        }
+        document.execCommand('insertHTML', false, safe)
+      } else document.execCommand('insertText', false, event.clipboardData.getData('text/plain'))
       rememberSelection()
     }
   })

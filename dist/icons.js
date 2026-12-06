@@ -1,4 +1,6 @@
 const paths = {
+  indent: '<path d="M3 4h18M12 9h9m-9 6h9M3 20h18M3 9l4 3-4 3"/>',
+  outdent: '<path d="M3 4h18M12 9h9m-9 6h9M3 20h18M7 9l-4 3 4 3"/>',
   'numbered-list': '<path d="M9 6h12M9 12h12M9 18h12M3 8h2V4L3 5m0 7c0-2 4-2 3 0l-3 3h3m-3 3h2l-1 1c3 0 2 3-1 2"/>',
   undo: '<path d="M3 11h11a6 6 0 0 1 6 6M3 11l5-5m-5 5 5 5"/>',
   redo: '<path d="M21 11H10a6 6 0 0 0-6 6m17-6-5-5m5 5-5 5"/>',

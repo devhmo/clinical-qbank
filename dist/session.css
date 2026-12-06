@@ -1,5 +1,7 @@
 /* The session owns the whole viewport, including in mobile browsers' desktop mode. */
 .reading-session {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   --reader-bg: var(--soft);
   --reader-bar: var(--ground);
   --reader-button: var(--accent);
@@ -171,6 +173,7 @@
   font-size: calc(1rem * var(--reader-font-scale, 1));
 }
 .question-sheet a { color: inherit; text-decoration-color: var(--quiet); text-underline-offset: 2px; }
+.question-sheet .answer-body :where(p, div, span, small, a, li, h3, h4) { font-size: inherit; }
 .question-sheet .learning-point { margin: 1em 0; padding: 0; border: 0; background: transparent; }
 .learning-point strong::after { content: ': '; }
 .question-sheet .learning-point p { display: inline }
@@ -501,3 +504,9 @@ dialog.session-drawer {
 .note-images .icon-button { position: absolute; top: 5px; right: 5px; background: var(--surface); border: 1px solid var(--line); }
 .saved-note > header h2 { margin-inline-end: auto; }
 #question-notes { scroll-margin-block: 110px 56px; }
+
+:is(.note-input, .note-copy) pre { white-space: pre-wrap; }
+:is(.note-input, .note-copy) h1 { font-size: 1.6em; line-height: 1.25; }
+
+:is(.note-input, .note-copy) table { border-collapse: collapse; max-width: 100%; }
+:is(.note-input, .note-copy) :is(td, th) { border: 1px solid var(--line); padding: .25em .5em; }
