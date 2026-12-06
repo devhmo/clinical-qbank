@@ -1,4 +1,10 @@
 const paths = {
+  note: '<path d="M4 20h16M5 16l1-4L16 2l4 4-10 10-5 1zM14 4l4 4"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9a2.8 2.8 0 0 1 5.4 1c0 2-2.7 2.4-2.7 4m0 3h.01"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3z"/>',
+  checkbox: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
+  eyeoff: '<path d="m3 3 18 18M10 5.3l2-.3c6 0 10 7 10 7a15 15 0 0 1-3 3.6M6.5 6.7C3.7 8.6 2 12 2 12s4 7 10 7c1.7 0 3.2-.5 4.5-1.3"/>',
+  stopwatch: '<circle cx="12" cy="14" r="7"/><path d="M12 7V3m-3 0h6m2 5 2-2m-7 4v4l2 2"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
   text: '<path d="M4 5h16M12 5v14M9 19h6M4 5v3m16-3v3"/>',

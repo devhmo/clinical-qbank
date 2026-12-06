@@ -1278,7 +1278,7 @@ function optionRow(a, label, html) {
   const title = (struck ? 'Restore' : 'Strike out') + ' option ' + label
   return '<div class="choice-row' + (struck ? ' struck' : '') + '">' + html +
     '<button class="strike-choice" data-strike="' + esc(label) + '" aria-pressed="' + struck +
-    '" aria-label="' + esc(title) + '" title="' + esc(title) + '"><s>S</s></button></div>'
+    '" aria-label="' + esc(title) + '" title="' + esc(title) + '">' + icon(struck ? 'history' : 'x') + '</button></div>'
 }
 
 function question(a, review = false) {
@@ -1308,6 +1308,22 @@ function question(a, review = false) {
     '<button class="plain" data-act="' + action + '"' +
     (pressed === undefined ? '' : ' aria-pressed="' + pressed + '"') +
     '>' + (symbol ? icon(symbol) : '') + esc(label) + '</button>'
+  const ankiReady = labels.length && (review || (studyTools && (ans || state?.shown)))
+  const marked = currentQKey(qRef(a).t, qRef(a).n)
+  const menuItem = (label, name, symbol, disabled = false, pressed) =>
+    '<button type="button" data-act="' + name + '"' + (disabled ? ' disabled' : '') +
+    (pressed === undefined ? '' : ' aria-pressed="' + pressed + '"') + '>' + icon(symbol) + esc(label) + '</button>'
+  const more = '<div class="question-overflow"><button class="plain overflow-tools" type="button" aria-label="More actions" ' +
+    'aria-expanded="false" aria-controls="question-actions" data-act="question-menu">' + icon('more') + '</button>' +
+    '<div id="question-actions" class="question-actions" role="group" aria-label="Question actions" hidden>' +
+    menuItem(note ? 'Edit notes' : 'Add notes', 'notes', 'note') +
+    menuItem('Mark', 'flag', 'flag', false, flag) +
+    menuItem(marked ? 'Remove bookmark' : 'Save question', 'qmark', 'bookmark') +
+    menuItem('Share question', 'share-question', 'upload') +
+    (studyTools ? menuItem('Get Anki card', 'anki', 'star', !ankiReady) : '') +
+    '<hr>' + '<button type="button" data-feedback="">' + icon('feedback') + 'Give feedback</button>' +
+    menuItem('Copy question ID', 'copy-qid', 'link') +
+    (!a.finished ? menuItem('Finish session', 'finish', 'checkcircle') : '') + '</div></div>'
   const options = (q.options || []).map((o) => {
     const label = String(o.label)
     const chosen = ans?.label === label
@@ -1325,8 +1341,8 @@ function question(a, review = false) {
   content.innerHTML =
     '<header class="session-header"><div class="session-brandbar">' +
     '<button id="question-menu-button" data-act="palette" aria-haspopup="dialog" aria-label="Open session navigation">' +
-    icon('menu') + '</button><b>Clinical QBank</b><span>' + (review ? 'Answer review' : a.mode === 'exam' ? 'Exam mode' : 'Study mode') +
-    '</span></div><button class="session-search" data-act="search">' + icon('search') + 'Search question bank</button></header>' +
+    icon('menu') + '</button><div class="reader-identity"><img src="assets/mark.svg" alt="" width="30" height="30"><div><b>Clinical QBank</b><span>' + (review ? 'Answer review' : a.mode === 'exam' ? 'Exam mode' : 'Study mode') +
+    '</span></div></div></div><button class="session-search" data-act="search">' + icon('search') + 'Search question bank</button></header>' +
     '<article class="question-sheet"><header class="sheet-meta"><h1>' + esc(a.name) + '</h1><span>' +
     (a.at + 1) + ' / ' + a.refs.length + '</span>' +
     (hasTimer ? '<span id="countdown"' + (quizView.hideTimer ? ' hidden' : '') + '>' + esc(timerText(a)) + ' remaining</span>' +
@@ -1336,26 +1352,31 @@ function question(a, review = false) {
     '</div>' + media(q.question_images, 'Question image') +
     '<div class="question-tools" role="group" aria-label="Question tools"><div>' +
     (keyAvailable ? tool('Key info', 'keys', 'list', highlight) : '') +
-    (guidance?.tip ? tool('Attending tip', 'tip', 'bulb', tipOpen) : '') +
-    tool('Labs', 'labs', 'clipboard', !$('lab-pane').hidden) + '</div><div>' +
-    tool(note ? 'Edit notes' : 'Add notes', 'notes', 'file') + tool('Mark', 'flag', 'flag', flag) +
-    (show && labels.length ? tool('Get Anki card', 'anki', 'layers') : '') +
-    '<button class="plain overflow-tools" aria-label="More actions" data-act="question-menu">···</button></div></div>' +
+    (guidance?.tip ? tool('Attending tip', 'tip', 'help', tipOpen) : '') +
+    tool('Labs', 'labs', 'clipboard', !$('lab-pane').hidden) + '</div><div class="reader-secondary">' +
+    tool(note ? 'Edit notes' : 'Add notes', 'notes', 'note') + tool('Mark', 'flag', 'flag', flag) +
+    (studyTools ? (ankiReady ? tool('Get Anki card', 'anki', 'star')
+      : '<button class="plain" type="button" disabled>' + icon('star') + 'Get Anki card</button>') : '') +
+    more + '</div></div>' +
     (guidance?.tip ? '<section class="attending-tip" id="attending-tip" aria-label="Attending tip"' +
       (tipOpen ? '' : ' hidden') + '>' + icon('steth') + '<div class="rich">' +
       guidance.tip + '</div><div class="feedback-row"><button class="plain" data-feedback="tip">' + icon('feedback') + 'Give feedback</button></div></section>' : '') +
     '<div class="options">' + options + '</div>' +
     (extra ? '<div class="question-extra">' + extra + '</div>' : '') + '</article>' +
     '<div class="review-tools" role="group" aria-label="Review tools">' +
-    (state && labels.length && !show ? tool('Show answer', 'show-answer', 'eye') : '') +
+    (state && labels.length && !show ? tool('Show answer', 'show-answer', 'checkbox') : '') +
     (show && (review || state) ? '<button class="plain" id="toggle-explanations" data-act="toggle-explanations">Hide all explanations</button>' : '') +
-    (!a.finished && (ans || state?.shown) ? tool('Reset question', 'reset-question', 'history') : '') +
-    (show && guidance?.rates ? tool(quizView.hideStats ? 'Show stats' : 'Hide stats', 'toggle-stats', 'eye') : '') + '</div>' +
+    '<div class="review-secondary">' +
+    (!a.finished ? (ans || state?.shown ? tool('Reset question', 'reset-question', 'history') :
+      '<button class="plain" type="button" disabled>' + icon('history') + 'Reset question</button>') : '') +
+    (studyTools ? (show && guidance?.rates ? tool(quizView.hideStats ? 'Show stats' : 'Hide stats', 'toggle-stats', quizView.hideStats ? 'eye' : 'eyeoff')
+      : '<button class="plain" type="button" disabled>' + icon('eyeoff') + 'Hide stats</button>') : '') +
+    '</div></div>' +
     '<nav class="session-footer" aria-label="Question navigation">' +
     button(review ? 'Exit review' : 'Exit session', review ? 'summary' : 'dashboard') +
-    '<button data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' + icon('left') + 'Previous</button>' +
+    '<button aria-label="Previous question" data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' + icon('left') + '<span>Previous</span></button>' +
     (last ? button(review || a.mode === 'study' ? 'See analysis' : 'Finish exam', review ? 'summary' : 'finish', 'advance')
-      : '<button class="advance" data-jump="' + (a.at + 1) + '">Next ' + icon('right') + '</button>') + '</nav>'
+      : '<button class="advance" aria-label="' + (ans || review ? 'Next' : 'Skip') + ' question" data-jump="' + (a.at + 1) + '"><span>' + (ans || review ? 'Next' : 'Skip') + '</span> ' + icon('right') + '</button>') + '</nav>'
   updateExplanationToggle()
   updateReaderFont()
   rememberQuestionPreview(a, q)
@@ -1871,16 +1892,7 @@ function action(type) {
         exportAnki(qData(a))
       return
     case 'question-menu':
-      if (a && qData(a))
-        modal('Question actions', '<p class="hint">Question ID · ' +
-          esc(qData(a).id) + '</p><div class="modal-actions">' +
-          button(currentQKey(qRef(a).t, qRef(a).n) ? 'Remove bookmark' : 'Bookmark', 'qmark') +
-          button('Share question', 'share-question') +
-          (!a.finished ? button('Finish session', 'finish') : '') +
-          button('Copy question ID', 'copy-qid') +
-          '<button class="btn" data-feedback="">Give feedback</button>' +
-          button(a.finished ? 'Back to results' : 'Exit session', a.finished ? 'results' : 'dashboard') + '</div>')
-      return
+      return toggleQuestionActions($('question-actions')?.hidden)
     case 'copy-qid':
       if (a && qData(a) && navigator.clipboard)
         navigator.clipboard.writeText(qData(a).id)
@@ -1925,7 +1937,7 @@ function action(type) {
     case 'toggle-stats':
       quizView.hideStats = !quizView.hideStats
       content.querySelectorAll('.answer-rate').forEach((rate) => { rate.hidden = quizView.hideStats })
-      content.querySelector('[data-act="toggle-stats"]').innerHTML = icon('chart') +
+      content.querySelector('[data-act="toggle-stats"]').innerHTML = icon(quizView.hideStats ? 'eye' : 'eyeoff') +
         (quizView.hideStats ? 'Show stats' : 'Hide stats')
       return
     case 'toggle-timer':
@@ -1998,6 +2010,8 @@ function action(type) {
   }
 }
 document.addEventListener('click', (e) => {
+  if (!e.target.closest('.question-overflow')) toggleQuestionActions(false)
+  else if (e.target.closest('#question-actions button:not(:disabled)')) toggleQuestionActions(false, true)
   if (e.target.closest('#sidebar a') && document.body.classList.contains('nav-open')) closeMenu(true)
   if (!e.target.closest('.reader-font-control')) toggleReaderFont(false)
   const target = e.target.closest('summary.answer-summary,button[data-option]')
@@ -2229,6 +2243,10 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (e.key === 'Escape') {
+    if ($('question-actions') && !$('question-actions').hidden) {
+      e.preventDefault()
+      return toggleQuestionActions(false, true)
+    }
     if ($('reader-font-popover') && !$('reader-font-popover').hidden) {
       e.preventDefault()
       toggleReaderFont(false, true)

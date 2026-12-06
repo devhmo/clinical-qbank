@@ -1,3 +1,24 @@
+function toggleQuestionActions(open, restoreFocus = false) {
+  const panel = $('question-actions')
+  if (!panel || panel.hidden === !open) return
+  const trigger = content.querySelector('[data-act="question-menu"]')
+  panel.hidden = !open
+  trigger.setAttribute('aria-expanded', String(open))
+  if (!open) {
+    if (restoreFocus) trigger.focus({ preventScroll: true })
+    return
+  }
+  const bounds = trigger.getBoundingClientRect()
+  const headerBottom = content.querySelector('.session-header').getBoundingClientRect().bottom
+  const spaceAbove = bounds.top - headerBottom - 8
+  const footerTop = content.querySelector('.session-footer').getBoundingClientRect().top
+  const spaceBelow = footerTop - bounds.bottom - 8
+  const openAbove = spaceAbove >= Math.min(panel.scrollHeight, spaceBelow)
+  panel.classList.toggle('opens-below', !openAbove)
+  panel.style.maxHeight = Math.max(80, openAbove ? spaceAbove : spaceBelow) + 'px'
+  panel.querySelector('button').focus({ preventScroll: true })
+}
+
 'use strict'
 
 const readerFontMin = 85
@@ -170,9 +191,9 @@ function questionStatus(attempt, index) {
 function questionRows(attempt, id) {
   const rows = attempt.refs.map((ref, index) => {
     const status = questionStatus(attempt, index)
-    const symbol = { Correct: '✓', Incorrect: '×', Revealed: '◉', Answered: '•', Unanswered: '·' }[status]
-    const marked = attempt.flags.includes(index)
     const preview = visitedQuestionPreview(attempt, ref, index)
+    const symbol = { Correct: '✓', Incorrect: '×', Revealed: '◉', Answered: '•', Unanswered: preview ? '•' : '' }[status]
+    const marked = attempt.flags.includes(index)
     const label = 'Question ' + (index + 1)
     return '<button class="drawer-question" data-jump="' + index + '"' +
       ' data-question-state="' + status + '" data-question-marked="' + marked + '"' +
@@ -181,16 +202,15 @@ function questionRows(attempt, id) {
       (index === attempt.at ? ' aria-current="step"' : '') + '>' +
       '<span class="drawer-status" data-status="' + status + '" aria-hidden="true">' +
       symbol + '</span>' +
-      (preview ? '<b>' + (index + 1) + '</b><span class="drawer-preview">' + esc(preview) + '</span>'
-        : '<span class="drawer-preview">' + label + '</span>') +
+      '<b>' + (index + 1) + '</b>' + (preview ? '<span class="drawer-preview">' + esc(preview) + '</span>' : '') +
       (marked ? '<span aria-hidden="true">' + icon('flag') + '</span>' : '') + '</button>'
   }).join('')
-  return selectControl(id, 'Filter questions', [
+  return '<details class="drawer-filters"' + (quizView.navigatorFilter === 'all' ? '' : ' open') + '><summary>' + icon('sliders') + 'Filter questions</summary>' + selectControl(id, 'Filter questions', [
     ['all', 'All questions'], ['Unanswered', 'Unanswered'], ['marked', 'Marked'],
     ...(attempt.mode === 'study' || attempt.finished
       ? [['Correct', 'Correct'], ['Incorrect', 'Incorrect'], ['Revealed', 'Revealed']]
       : [['Answered', 'Answered']]),
-  ], quizView.navigatorFilter) + '<nav class="drawer-list" aria-label="Questions">' + rows +
+  ], quizView.navigatorFilter) + '</details><nav class="drawer-list" aria-label="Questions">' + rows +
     '<p class="drawer-empty hint" hidden>No matching questions.</p></nav>'
 }
 
@@ -210,23 +230,23 @@ function filterQuestionRows(container) {
 function showSessionMenu(attempt, mainMenu = false) {
   if (!attempt) return
   const answered = Object.keys(attempt.answers).length
-  const links = [['dashboard', 'Dashboard'], ['library', 'Library'], ['custom', 'Custom practice'],
+  const links = [['dashboard', 'Dashboard'], ['statistics', 'Statistics'], ['library', 'Library'], ['custom', 'Custom practice'],
     ['results', 'Results'], ['bookmarks', 'Bookmarks'], ['data', 'My data']]
   dialog.classList.remove('study-pause')
   dialog.classList.add('session-drawer')
   dialog.setAttribute('aria-label', 'Session navigation')
   $('modal').innerHTML = '<header class="drawer-tabs"><button data-act="close" class="icon-button" aria-label="Close navigation">' +
-    icon('x') + '</button><button data-act="session-main" aria-pressed="' + mainMenu + '">Main menu</button>' +
-    '<button data-act="palette" aria-pressed="' + !mainMenu + '">Questions</button></header>' +
-    '<h2>' + esc(attempt.name) + '</h2><div class="drawer-progress">' + answered + ' of ' + attempt.refs.length +
-    ' answered<progress aria-label="Session progress" value="' + answered + '" max="' + attempt.refs.length + '"></progress></div>' +
+    icon('menu') + '</button><div class="drawer-switch"><button data-act="session-main" aria-pressed="' + mainMenu + '">Main menu</button>' +
+    '<button data-act="palette" aria-pressed="' + !mainMenu + '">Questions</button></div></header>' +
+    '<h2>' + esc(attempt.name) + '</h2><div class="drawer-progress">' + answered + ' / ' + attempt.refs.length +
+    '<progress aria-label="Session progress" value="' + answered + '" max="' + attempt.refs.length + '"></progress></div>' +
     (mainMenu ? '<nav class="drawer-list" aria-label="Main menu">' +
       links.map(([path, label]) => '<a href="#' + path + '">' + label + '</a>').join('') + '</nav>'
       : questionRows(attempt, 'drawer-question-filter')) +
-    '<footer class="drawer-clock">' + icon('clock') +
+    '<footer class="drawer-clock">' + icon('stopwatch') +
     '<div><b id="session-elapsed"></b><small>Session</small></div>' +
-    '<div><b id="question-elapsed"></b><small>This visit</small></div>' +
-    (attempt.mode === 'study' && !attempt.finished ? button('Pause timer', 'pause-study') : '') +
+    '<div><b id="question-elapsed"></b><small>Question</small></div>' +
+    (attempt.mode === 'study' && !attempt.finished ? '<button type="button" data-act="pause-study" aria-label="Pause timer" title="Pause timer">' + icon('pause') + '</button>' : '') +
     '</footer>'
   filterQuestionRows(dialog)
   updateReaderClocks(attempt)
@@ -236,9 +256,12 @@ function showSessionMenu(attempt, mainMenu = false) {
 
 function updateReaderClocks(attempt) {
   const elapsed = studyElapsed(attempt)
-  if ($('session-elapsed')) $('session-elapsed').textContent = clockLabel(elapsed)
+  if ($('session-elapsed')) {
+    const minutes = Math.floor(elapsed / 60000)
+    $('session-elapsed').textContent = Math.floor(minutes / 60) + 'h ' + String(minutes % 60).padStart(2, '0') + 'm'
+  }
   if ($('question-elapsed'))
-    $('question-elapsed').textContent = clockLabel(elapsed - questionOpenedAt)
+    $('question-elapsed').textContent = clockLabel(elapsed - questionOpenedAt).padStart(5, '0')
   if ($('countdown'))
     $('countdown').textContent = timerText(attempt) + ' remaining'
 }
