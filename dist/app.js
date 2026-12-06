@@ -244,6 +244,8 @@ const tile = (color, name) =>
   '<span class="tile ' + color + '">' + icon(name) + '</span>'
 function theme() {
   document.documentElement.dataset.theme = db.theme
+  document.querySelector('meta[name="theme-color"]').content =
+    getComputedStyle(document.documentElement).getPropertyValue('--ground').trim()
   document.documentElement.style.fontSize =
     Math.min(130, Math.max(85, db.scale)) * 0.16 + 'px'
   $('theme').innerHTML = icon(db.theme === 'dark' ? 'sun' : 'moon')
@@ -1321,7 +1323,10 @@ function question(a, review = false) {
   const hasTimer = a.deadline && !a.finished
   const note = db.notes.find((entry) => entry.q === q.id)
   const existingNotes = $('question-notes')
-  const liveEditor = existingNotes?.dataset.question === q.id && existingNotes.querySelector('form')
+  const noteContext = [review ? 'review' : 'session', a.id, a.at, q.id].join('/')
+  const sameNotes = existingNotes?.dataset.context === noteContext
+  const liveEditor = sameNotes && existingNotes.querySelector('form')
+  const noteVisible = sameNotes && existingNotes.querySelector('.saved-note')
   const highlight = quizKeys ?? show
   const tipOpen = quizView.tip ?? show
   const activeQuestion = a.id + '/' + a.at
@@ -1345,7 +1350,7 @@ function question(a, review = false) {
   const more = '<div class="question-overflow"><button class="plain overflow-tools" type="button" aria-label="More actions" ' +
     'aria-expanded="false" aria-controls="question-actions" data-act="question-menu">' + icon('more') + '</button>' +
     '<div id="question-actions" class="question-actions" role="group" aria-label="Question actions" hidden>' +
-    menuItem(note ? 'Edit notes' : 'Add notes', 'notes', 'note', { toolbarFallback: true }) +
+    menuItem(note ? 'View notes' : 'Add notes', 'notes', 'note', { toolbarFallback: true }) +
     menuItem('Mark', 'flag', 'flag', { toolbarFallback: true, pressed: flag }) +
     menuItem(marked ? 'Remove bookmark' : 'Save question', 'qmark', 'bookmark') +
     menuItem('Share question', 'share-question', 'upload') +
@@ -1379,12 +1384,12 @@ function question(a, review = false) {
     readerFontControl() + '</header>' +
     '<div class="stem">' + (q.raw_text ? rich(q.raw_text, highlight && keyAvailable) : esc(clean(q.text))) +
     '</div>' + media(q.question_images, 'Question image') +
-    '<div id="question-notes" data-question="' + esc(q.id) + '">' + savedNoteMarkup(note) + '</div>' +
+    '<div id="question-notes" data-context="' + esc(noteContext) + '">' + (noteVisible ? savedNoteMarkup(note) : '') + '</div>' +
     '<div class="question-tools" role="group" aria-label="Question tools"><div>' +
     (keyAvailable ? tool('Key info', 'keys', 'list', highlight) : '') +
     (guidance?.tip ? tool('Attending tip', 'tip', 'help', tipOpen) : '') +
     tool('Labs', 'labs', 'clipboard', !$('lab-pane').hidden) + '</div><div class="reader-secondary">' +
-    tool(note ? 'Edit notes' : 'Add notes', 'notes', 'note') + tool('Mark', 'flag', 'flag', flag) +
+    tool(note ? 'View notes' : 'Add notes', 'notes', 'note') + tool('Mark', 'flag', 'flag', flag) +
     (studyTools ? (ankiReady ? tool('Get Anki card', 'anki', 'star')
       : '<button class="plain" type="button" disabled>' + icon('star') + 'Get Anki card</button>') : '') +
     more + '</div></div>' +
@@ -1493,6 +1498,7 @@ function jump(n) {
   const a = currentA()
   if (!a || a.pausedAt || n < 0 || n >= a.refs.length) return
   if (dialog.open) dialog.close()
+  if (n !== a.at) $('question-notes')?.replaceChildren()
   a.at = n
   resetQuestionView()
   save()
@@ -1914,7 +1920,21 @@ function action(type) {
       return
     case 'labs':
       return showLabs()
-    case 'notes':
+    case 'notes': {
+      if (!a || !qData(a)) return
+      const slot = $('question-notes')
+      const note = db.notes.find(entry => entry.q === qData(a).id)
+      if (!note || slot.querySelector('form')) return showNoteEditor(qData(a))
+      slot.innerHTML = savedNoteMarkup(note)
+      slot.querySelector('[data-act="edit-note"]').focus({ preventScroll: true })
+      slot.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    case 'hide-note':
+      $('question-notes').replaceChildren()
+      focusNoteTrigger()
+      return
+    case 'edit-note':
       if (a && qData(a)) showNoteEditor(qData(a))
       return
     case 'anki':
@@ -2352,6 +2372,7 @@ dialog.addEventListener('close', () => {
   restoreCandidate = null
 })
 window.addEventListener('hashchange', () => {
+  $('question-notes')?.replaceChildren()
   if (dialog.open) dialog.close()
   resetQuestionView()
   window.scrollTo(0, 0)

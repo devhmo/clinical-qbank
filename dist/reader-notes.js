@@ -4,7 +4,7 @@ const noteTextLimit = 4000
 const noteMarkupLimit = 32000
 const noteImageLimit = 4
 const noteImageSize = 180000
-const noteTags = new Set(['b', 'strong', 'i', 'em', 'u', 'div', 'p', 'br', 'ul', 'ol', 'li', 'h3', 'h4', 'blockquote'])
+const noteTags = new Set(['b', 'strong', 'i', 'em', 'u', 'div', 'p', 'br', 'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'blockquote'])
 
 function cleanNoteMarkup(html) {
   const source = document.createElement('template')
@@ -48,12 +48,18 @@ function noteImagePreviews(images, editing = false) {
       '" aria-label="Remove image ' + (index + 1) + '">' + icon('x') + '</button>' : '') + '</figure>').join('')
 }
 
+function focusNoteTrigger() {
+  const inline = content.querySelector('.reader-secondary > [data-act="notes"]')
+  const trigger = inline?.getClientRects().length ? inline : content.querySelector('[data-act="question-menu"]')
+  trigger?.focus({ preventScroll: true })
+}
+
 function savedNoteMarkup(note) {
   if (!note) return ''
   const images = (note.images || []).filter(validNoteImage)
   return '<section class="saved-note" aria-label="Your notes"><header>' +
-    '<h2>Your notes</h2><button type="button" class="plain" data-act="notes">' + icon('note') +
-    'Edit</button></header><div class="note-copy">' + noteBody(note) + '</div>' +
+    '<h2>Your notes</h2><button type="button" class="plain" data-act="edit-note">' + icon('note') +
+    'Edit</button><button type="button" class="plain" data-act="hide-note">Hide notes</button></header><div class="note-copy">' + noteBody(note) + '</div>' +
     (images.length ? '<div class="note-images">' + noteImagePreviews(images) + '</div>' : '') + '</section>'
 }
 
@@ -95,17 +101,26 @@ function showNoteEditor(question) {
   const toolbarButton = (command, label, content) =>
     '<button type="button" data-note-command="' + command + '" aria-label="' + label +
     '" title="' + label + '">' + content + '</button>'
+  const formatChoice = (command, label, value = '') =>
+    '<button type="button" data-note-command="' + command + '" data-value="' + value + '">' + label + '</button>'
+  const formatMenu = (label, symbol, choices) =>
+    '<details class="note-tool-menu"><summary aria-label="' + label + '" title="' + label + '">' +
+    symbol + icon('chevron') + '</summary><div class="choices">' + choices + '</div></details>'
+  const listTool = (command, label, symbol) =>
+    '<div class="note-list-tools">' + toolbarButton(command, label, icon(symbol)) +
+    formatMenu(label + ' options', '', formatChoice(command, label) +
+      formatChoice('indent', 'Increase indent') + formatChoice('outdent', 'Decrease indent')) + '</div>'
   slot.innerHTML =
     '<form class="note-editor" aria-label="Edit question notes">' +
+    '<p class="note-toolbar-help">Alt + F10 (Windows) or Fn + Option + F10 (Mac) to focus the toolbar</p>' +
     '<div class="note-toolbar" role="group" aria-label="Note formatting">' +
     toolbarButton('bold', 'Bold', '<b>B</b>') +
     toolbarButton('italic', 'Italic', '<i>I</i>') +
     toolbarButton('underline', 'Underline', '<u>U</u>') +
-    toolbarButton('insertUnorderedList', 'Bulleted list', icon('list')) +
-    toolbarButton('insertOrderedList', 'Numbered list', icon('numbered-list')) +
-    '<select class="note-block-style" aria-label="Paragraph style" title="Paragraph style">' +
-    '<option value="p">¶ Paragraph</option><option value="h3">Heading</option>' +
-    '<option value="h4">Subheading</option><option value="blockquote">Quote</option></select>' +
+    listTool('insertUnorderedList', 'Bulleted list', 'list') +
+    listTool('insertOrderedList', 'Numbered list', 'numbered-list') +
+    formatMenu('Paragraph style', '¶', [['p', 'Normal'], ['h2', 'Heading 2'], ['h3', 'Heading 3'],
+      ['h4', 'Heading 4']].map(([value, label]) => formatChoice('formatBlock', label, value)).join('')) +
     toolbarButton('undo', 'Undo', icon('undo')) +
     toolbarButton('redo', 'Redo', icon('redo')) +
     '<button type="button" data-note-image aria-label="Add image" title="Add image">' + icon('image') + '</button>' +
@@ -125,8 +140,12 @@ function showNoteEditor(question) {
   let selection = null
   function rememberSelection() {
     const current = document.getSelection()
-    if (current?.rangeCount && editor.contains(current.getRangeAt(0).commonAncestorContainer))
-      selection = current.getRangeAt(0).cloneRange()
+    if (!current?.rangeCount || !editor.contains(current.getRangeAt(0).commonAncestorContainer)) return
+    selection = current.getRangeAt(0).cloneRange()
+    const node = selection.startContainer
+    const block = (node.nodeType === 1 ? node : node.parentElement)?.closest('h2,h3,h4')
+    for (const option of toolbar.querySelectorAll('[data-note-command="formatBlock"]'))
+      option.setAttribute('aria-pressed', String(option.dataset.value === (block?.localName || 'p')))
   }
   function applyFormat(command, value = null) {
     editor.focus({ preventScroll: true })
@@ -166,26 +185,55 @@ function showNoteEditor(question) {
   function closeEditor(note) {
     const currentSlot = form.closest('#question-notes')
     if (!currentSlot) return
-    currentSlot.innerHTML = savedNoteMarkup(note)
-    content.querySelector('.reader-secondary > [data-act="notes"]').lastChild.textContent =
-      note ? 'Edit notes' : 'Add notes'
-    content.querySelector('#question-actions [data-act="notes"]').lastChild.textContent =
-      note ? 'Edit notes' : 'Add notes'
-    const inline = content.querySelector('.reader-secondary > [data-act="notes"]')
-    const target = currentSlot.querySelector('button') ||
-      (inline.getClientRects().length ? inline : content.querySelector('[data-act="question-menu"]'))
-    target?.focus({ preventScroll: true })
+    currentSlot.replaceChildren()
+    for (const trigger of content.querySelectorAll('[data-act="notes"]'))
+      trigger.lastChild.textContent = note ? 'View notes' : 'Add notes'
+    focusNoteTrigger()
   }
   for (const event of ['keyup', 'pointerup', 'focusout']) editor.addEventListener(event, rememberSelection)
+  const menus = [...toolbar.querySelectorAll('details')]
+  for (const menu of menus) {
+    menu.addEventListener('toggle', () => {
+      if (!menu.open) return
+      for (const other of menus) if (other !== menu) other.open = false
+      const choices = menu.querySelector('.choices')
+      choices.style.insetInlineEnd = '0px'
+      const left = choices.getBoundingClientRect().left
+      if (left < 8) choices.style.insetInlineEnd = (left - 8) + 'px'
+    })
+    menu.addEventListener('focusout', event => {
+      if (!menu.contains(event.relatedTarget)) menu.open = false
+    })
+  }
   toolbar.addEventListener('pointerdown', (event) => {
+    rememberSelection()
     if (event.target.closest('[data-note-command]')) event.preventDefault()
   })
   toolbar.addEventListener('click', (event) => {
     const command = event.target.closest('[data-note-command]')
-    if (command) applyFormat(command.dataset.noteCommand)
-    else if (event.target.closest('[data-note-image]')) picker.click()
+    if (command) {
+      applyFormat(command.dataset.noteCommand, command.dataset.value || null)
+      for (const menu of menus) menu.open = false
+    } else if (event.target.closest('[data-note-image]')) picker.click()
   })
-  toolbar.querySelector('select').addEventListener('change', (event) => applyFormat('formatBlock', event.target.value))
+  form.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && menus.some(menu => menu.open)) {
+      event.preventDefault()
+      const menu = menus.find(menu => menu.open)
+      menu.open = false
+      menu.querySelector('summary').focus()
+    }
+    if (event.key === 'Tab' && event.target === editor) {
+      const current = document.getSelection()
+      const node = current?.anchorNode
+      const element = node?.nodeType === 1 ? node : node?.parentElement
+      if (!element?.closest('li') || !editor.contains(element)) return
+      // Alt+F10 always provides a keyboard path back out of the editor.
+      event.preventDefault()
+      rememberSelection()
+      applyFormat(event.shiftKey ? 'outdent' : 'indent')
+    }
+  })
   picker.addEventListener('change', () => {
     attachImage(picker.files[0])
     picker.value = ''
@@ -194,7 +242,13 @@ function showNoteEditor(question) {
     event.preventDefault()
     const image = [...event.clipboardData.files].find((file) => file.type.startsWith('image/'))
     if (image) attachImage(image)
-    else document.execCommand('insertText', false, event.clipboardData.getData('text/plain'))
+    else {
+      const markup = event.clipboardData.getData('text/html')
+      const safe = markup && markup.length <= noteMarkupLimit && cleanNoteMarkup(markup)
+      if (safe) document.execCommand('insertHTML', false, safe)
+      else document.execCommand('insertText', false, event.clipboardData.getData('text/plain'))
+      rememberSelection()
+    }
   })
   editor.addEventListener('drop', (event) => event.preventDefault())
   preview.addEventListener('click', (event) => {

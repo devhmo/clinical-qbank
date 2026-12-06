@@ -5,30 +5,27 @@
   font-display: swap;
 }
 :root {
-  --ground: #f6f8f8;
+  --ground: #fdfdfc;
   --surface: #fff;
-  --text: #1d302f;
-  --muted: #5d6e6d;
-  --quiet: #647574;
-  --line: #dce4e2;
-  --soft: #edf3f2;
-  --accent: #176b60;
-  --accentsoft: #e5f2ed;
-  --warm: #e5f4bc;
-  --shadow: 0 1px 3px #203c3310;
+  --text: #222b36;
+  --muted: #5a6472;
+  --quiet: var(--muted);
+  --line: #d9dde0;
+  --soft: #f2f4f6;
+  --accent: var(--text);
+  --accentsoft: var(--soft);
+  --shadow: 0 1px 3px #222b3610;
+  accent-color: var(--accent);
   color-scheme: light;
   font-size: 16px;
 }
 :root[data-theme='dark'] {
-  --ground: #122421;
-  --surface: #1b302d;
-  --text: #eaf3ef;
-  --muted: #b8cdc6;
-  --quiet: #a5bcb4;
-  --line: #36504b;
-  --soft: #243d38;
-  --accent: #a0dcc8;
-  --accentsoft: #294d42;
+  --ground: #191e24;
+  --surface: #20262e;
+  --text: #f0f2f5;
+  --muted: #afbac5;
+  --line: #39414a;
+  --soft: #2b343e;
   --shadow: none;
   color-scheme: dark;
 }
@@ -82,7 +79,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #59a895;
+  outline: 3px solid var(--muted);
   outline-offset: 3px;
 }
 h1,
@@ -351,20 +348,20 @@ main:focus {
   border-color: var(--accent);
 }
 .btn.primary {
-  background: #176b60;
-  border-color: #176b60;
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--ground);
 }
 .btn.primary:hover {
-  background: #11564d;
+  background: color-mix(in srgb, var(--accent) 85%, var(--surface));
 }
 .btn.lime {
-  color: #173f32;
-  background: #e3f4b9;
-  border-color: #e3f4b9;
+  color: var(--text);
+  background: var(--soft);
+  border-color: var(--soft);
 }
 .btn.lime:hover {
-  background: #f0f9d8;
+  background: var(--line);
 }
 .btn .ico {
   width: 16px;
@@ -402,29 +399,9 @@ main:focus {
   width: 23px;
   height: 23px;
 }
-.mint {
-  --wash: #e5f1e9;
-  --ink: #327b61;
-}
-.blue {
-  --wash: #eaf0f8;
-  --ink: #53749f;
-}
-.purple {
-  --wash: #f1ecf7;
-  --ink: #8064a4;
-}
-.orange {
-  --wash: #f8ede0;
-  --ink: #a76a2d;
-}
-.coral {
-  --wash: #faeae5;
-  --ink: #ae6657;
-}
-.teal {
-  --wash: #e3f2ee;
-  --ink: #377f72;
+.tile, .badge-icon {
+  --wash: var(--soft);
+  --ink: var(--muted);
 }
 .metric small {
   font-size: 0.78rem;
@@ -600,7 +577,7 @@ main:focus {
 .view-toggle button.sel {
   background: var(--surface);
   color: var(--accent);
-  box-shadow: 0 1px 3px #173d3220;
+  box-shadow: 0 1px 3px #222b3620;
 }
 .view-toggle .ico {
   width: 15px;
@@ -699,8 +676,8 @@ a.back {
     border-color 0.18s;
 }
 .test:hover {
-  border-color: #8eb6aa;
-  box-shadow: 0 3px 10px #19443710;
+  border-color: var(--muted);
+  box-shadow: 0 3px 10px #222b3610;
 }
 .test-open {
   text-align: left;
@@ -926,7 +903,7 @@ a.back {
   font-weight: 500;
 }
 .picklist input {
-  accent-color: #176b60;
+  accent-color: var(--accent);
 }
 .error {
   padding: 12px;
@@ -1338,11 +1315,11 @@ dialog {
   color: var(--text);
   width: min(540px, calc(100% - 28px));
   max-height: 86dvh;
-  box-shadow: 0 20px 90px #0b282d40;
+  box-shadow: 0 20px 90px #191e2440;
 }
 dialog::backdrop,
 .scrim {
-  background: #10282566;
+  background: #191e2466;
 }
 #modal {
   padding: 21px;
@@ -1414,7 +1391,7 @@ dialog::backdrop,
   left: 50%;
   transform: translateX(-50%);
   border-radius: 7px;
-  background: #193e38;
+  background: #263340;
   color: white;
   padding: 9px 15px;
   z-index: 11;
@@ -1721,35 +1698,10 @@ dialog::backdrop,
 .brand { font-size: 1.65rem; gap: 9px; }
 .brand img { width: 29px; height: 32px; }
 .compact-brand { display: none; }
-body:has(.study-desk) { background: var(--desk-paper); }
-:root {
-  --desk-paper: #fdfdfc;
-  --desk-ink: #222b36;
-  --desk-muted: #5a6472;
-  --desk-line: #d9dde0;
-  --desk-tint: #f2f4f6;
-}
-:root[data-theme='dark'] {
-  --desk-paper: #191e24;
-  --desk-ink: #f0f2f5;
-  --desk-muted: #afbac5;
-  --desk-line: #39414a;
-  --desk-tint: #242d36;
-}
-body:has(.study-desk) :is(#sidebar,.topbar) {
-  --surface: var(--desk-paper);
-  --text: var(--desk-ink);
-  --quiet: var(--desk-muted);
-  --muted: var(--desk-muted);
-  --line: var(--desk-line);
-  --accentsoft: var(--desk-tint);
-  --soft: var(--desk-tint);
-  --accent: var(--desk-ink);
-}
 .study-desk {
   max-width: 60rem;
   margin: clamp(1rem, 4vw, 3.75rem) auto;
-  color: var(--desk-ink);
+  color: var(--text);
 }
 .desk-head {
   display: flex;
@@ -1758,7 +1710,7 @@ body:has(.study-desk) :is(#sidebar,.topbar) {
   align-items: center;
   gap: 1rem;
   padding-bottom: clamp(1.25rem, 3vw, 2.25rem);
-  border-bottom: 2px solid var(--desk-ink);
+  border-bottom: 2px solid var(--text);
 }
 .desk-head h1 {
   font: 400 clamp(2.75rem, 5.5vw, 4.75rem)/1.04 Georgia, 'Times New Roman', serif;
@@ -1769,8 +1721,8 @@ body:has(.study-desk) :is(#sidebar,.topbar) {
   padding-inline: 1.15rem;
   border: 0;
   border-radius: 5px;
-  background: var(--desk-ink);
-  color: var(--desk-paper);
+  background: var(--text);
+  color: var(--ground);
   font-size: .95rem;
 }
 .desk-create:hover { opacity: .85; }
@@ -1792,22 +1744,22 @@ body:has(.study-desk) :is(#sidebar,.topbar) {
   min-height: 50px;
   gap: .9rem;
   padding: .8rem .2rem;
-  border-bottom: 1px solid var(--desk-line);
+  border-bottom: 1px solid var(--line);
   color: inherit;
   text-align: start;
   text-decoration: none;
 }
-.desk-entry:hover { background: var(--desk-tint); }
+.desk-entry:hover { background: var(--soft); }
 .desk-entry:hover strong, .desk-review a:hover { text-decoration: underline; text-underline-offset: .2em; }
-.desk-entry .ico { width: 1.15rem; height: 1.15rem; color: var(--desk-muted); }
+.desk-entry .ico { width: 1.15rem; height: 1.15rem; color: var(--muted); }
 .desk-practice .desk-entry { min-height: 76px; }
 .desk-entry strong, .desk-entry small { display: block; }
 .desk-entry strong { font-size: 1.12rem; font-weight: 550; }
-.desk-entry small, .desk-resume p { color: var(--desk-muted); }
+.desk-entry small, .desk-resume p { color: var(--muted); }
 .desk-entry small { font-size: .9rem; margin-top: 2px; }
 .desk-resume .active-session {
   border: 0;
-  border-block: 1px solid var(--desk-line);
+  border-block: 1px solid var(--line);
   border-radius: 0;
   margin: 0;
   padding: 1rem .2rem;
@@ -1817,7 +1769,7 @@ body:has(.study-desk) :is(#sidebar,.topbar) {
 @media (max-width: 850px) {
   body:has(.study-desk) .compact-brand {
     display: block;
-    color: var(--desk-ink);
+    color: var(--text);
     text-decoration: none;
     font-size: 1.55rem;
   }

@@ -1,10 +1,10 @@
 /* The session owns the whole viewport, including in mobile browsers' desktop mode. */
 .reading-session {
-  --reader-bg: #edf2f5;
-  --reader-bar: #075059;
-  --reader-button: #087988;
-  --reader-ink: #222e32;
-  --reader-rule: #dce2e5;
+  --reader-bg: var(--soft);
+  --reader-bar: var(--ground);
+  --reader-button: var(--accent);
+  --reader-ink: var(--text);
+  --reader-rule: var(--line);
   --reader-good: #00826f;
   --reader-good-bg: #e7f6f3;
   --reader-good-head: #cef0e8;
@@ -16,9 +16,6 @@
   color: var(--reader-ink);
 }
 [data-theme='dark'] .reading-session {
-  --reader-bg: #18292c;
-  --reader-ink: #eef5f5;
-  --reader-rule: #405455;
   --reader-good: #5fd3b5;
   --reader-good-bg: #163d36;
   --reader-good-head: #215044;
@@ -32,7 +29,8 @@
 .session-header {
   position: sticky; top: 0; z-index: 2;
   background: var(--reader-bar);
-  color: #fff;
+  border-bottom: 1px solid var(--line);
+  color: var(--reader-ink);
   padding: 0 clamp(12px, 1.7vw, 22px) 12px;
 }
 .session-brandbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; }
@@ -41,10 +39,10 @@
 .reader-identity img { width: 28px; height: 28px; }
 .reader-identity b, .reader-identity span { display: block; line-height: 1.25; }
 .reader-identity b { font-size: .82rem; font-weight: 650; }
-.reader-identity span { font-size: .73rem; color: #d2e4e6; }
+.reader-identity span { font-size: .73rem; color: var(--muted); }
 .session-search {
   display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 6px 10px;
-  background: #073c45; border-radius: 5px; color: #dfeced; font-size: .86rem; text-align: left;
+  background: var(--soft); border-radius: 5px; color: var(--muted); font-size: .86rem; text-align: left;
 }
 .session-search .ico { width: .95rem }
 .question-sheet {
@@ -310,7 +308,7 @@ dialog.session-drawer {
 #lab-results .lab-section th { font-weight: 600; padding-inline-start: 14px; }
 #lab-results .lab-child { padding-inline-start: 21px; }
 .lab-source-note { color: var(--muted); font-size: .75rem; margin-top: 8px; }
-.lab-close { flex: none; background: #556f80; color: white; font-size: .81rem; font-weight: 650; text-transform: uppercase; min-height: 45px; padding-bottom: env(safe-area-inset-bottom); }
+.lab-close { flex: none; background: var(--accent); color: var(--ground); font-size: .81rem; font-weight: 650; text-transform: uppercase; min-height: 45px; padding-bottom: env(safe-area-inset-bottom); }
 @media (max-width: 719px) {
   #lab-pane { width: 100%; }
   body.labs-open { overflow: hidden; }
@@ -436,7 +434,7 @@ dialog.session-drawer {
   border: 1px solid var(--line);
   border-radius: 8px 8px 0 0;
 }
-.note-toolbar button, .note-block-style {
+.note-toolbar button, .note-tool-menu summary {
   display: inline-grid;
   place-items: center;
   min-width: 38px;
@@ -445,12 +443,27 @@ dialog.session-drawer {
   border-radius: 5px;
 }
 .note-toolbar button:hover { background: var(--surface); }
-.note-block-style {
-  width: 45px;
-  padding-inline: 5px;
-  border: 0;
-  background: var(--soft);
+.note-tool-menu { position: relative; }
+.note-tool-menu summary {
+  display: flex; justify-content: center; align-items: center; gap: 2px;
+  list-style: none; cursor: pointer; padding-inline: 4px;
 }
+.note-tool-menu summary::-webkit-details-marker { display: none; }
+.note-tool-menu summary:hover, .note-tool-menu[open] summary { background: var(--surface); }
+.note-tool-menu summary .ico { width: 12px; }
+.note-tool-menu .choices {
+  position: absolute; z-index: 2; inset: 100% 0 auto auto; min-width: 8rem;
+  padding: 4px; border: 1px solid var(--line); border-radius: 5px;
+  box-shadow: 0 4px 16px #222b3622; background: var(--surface);
+}
+.note-tool-menu button { display: block; width: 100%; padding: 6px 10px; text-align: start; }
+.note-tool-menu button:is(:hover, :focus-visible, [aria-pressed=true]) { background: var(--soft); }
+.note-tool-menu [data-value=h2] { font-size: 1.32em; font-weight: 700; }
+.note-tool-menu [data-value=h3] { font-size: 1.14em; font-weight: 700; }
+.note-tool-menu [data-value=h4] { font-weight: 700; }
+.note-list-tools { display: inline-flex; align-items: center; }
+.note-list-tools summary { min-width: 22px; }
+.note-toolbar-help { color: var(--muted); font-size: .8rem; margin-bottom: 4px; }
 .note-input {
   min-height: 105px;
   padding: 12px 14px;
@@ -463,14 +476,28 @@ dialog.session-drawer {
 .note-input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .note-input:empty::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
 .note-input, .note-copy { overflow-wrap: anywhere; font-size: calc(1rem * var(--reader-font-scale, 1)); }
-.note-input :is(ul, ol), .note-copy :is(ul, ol) { padding-inline-start: 1.5em; }
+:is(.note-input, .note-copy) { line-height: 1.55; }
+:is(.note-input, .note-copy) :is(p, ul, ol) { margin-block: .7em; }
+:is(.note-input, .note-copy) :is(ul, ol) { padding-inline-start: 1.85em; }
+:is(.note-input, .note-copy) :is(ul, ol) :is(ul, ol) { margin-block: 0; }
+:is(.note-input, .note-copy) ul { list-style-type: disc; }
+:is(.note-input, .note-copy) :is(ul, ol) ul { list-style-type: circle; }
+:is(.note-input, .note-copy) :is(ul, ol) :is(ul, ol) ul { list-style-type: square; }
+:is(.note-input, .note-copy) :is(h2, h3, h4) { margin: .85em 0 .45em; line-height: 1.3; font-weight: 700; }
+:is(.note-input, .note-copy) h2 { font-size: 1.45em; }
+:is(.note-input, .note-copy) h3 { font-size: 1.2em; }
+:is(.note-input, .note-copy) h4 { font-size: 1.05em; }
+:is(.note-input, .note-copy) > :first-child { margin-top: 0; }
+:is(.note-input, .note-copy) > :last-child { margin-bottom: 0; }
 .note-input blockquote, .note-copy blockquote { margin-inline: 0; border-inline-start: 2px solid var(--accent); padding-inline-start: 10px; }
 .note-editor-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .note-message { margin-top: 8px; font-size: .86rem; color: var(--muted); }
 .saved-note { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
 .saved-note header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.saved-note h2 { font-size: .9rem; margin: 0; }
+.saved-note > header h2 { font-size: .9rem; margin: 0; }
 .note-images { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-top: 10px; }
 .note-images figure { position: relative; width: min(100%, 360px); margin: 0; }
 .note-images img { display: block; max-width: 100%; max-height: 360px; border-radius: 6px; object-fit: contain; }
 .note-images .icon-button { position: absolute; top: 5px; right: 5px; background: var(--surface); border: 1px solid var(--line); }
+.saved-note > header h2 { margin-inline-end: auto; }
+#question-notes { scroll-margin-block: 110px 56px; }
