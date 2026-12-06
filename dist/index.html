@@ -10,17 +10,17 @@
       content="Casequire is a clinical question bank for subject-based practice, custom tests and answer review."
     />
     <link rel="icon" href="assets/mark.svg?v=casequire" type="image/svg+xml" />
-    <link rel="stylesheet" href="style.css?v=motion" />
+    <link rel="stylesheet" href="style.css?v=sidebar" />
     <link rel="stylesheet" href="library.css?v=practice-fixes" />
-    <link rel="stylesheet" href="session.css?v=motion" />
+    <link rel="stylesheet" href="session.css?v=sidebar" />
     <script defer src="icons.js?v=list-paste"></script>
     <script defer src="lab-values.js?v=lab-reference-2"></script>
     <script defer src="question-tools.js?v=casequire"></script>
     <script defer src="library.js?v=practice-fixes"></script>
-    <script defer src="session-controls.js?v=toolbar-overflow"></script>
+    <script defer src="session-controls.js?v=sidebar"></script>
     <script defer src="vendor/marked.umd.js"></script>
     <script defer src="reader-notes.js?v=list-paste-3"></script>
-    <script defer src="app.js?v=motion"></script>
+    <script defer src="app.js?v=sidebar"></script>
   </head>
   <body>
     <a href="#content" class="skip">Skip to content</a>
@@ -30,13 +30,7 @@
         <img src="assets/mark.svg?v=casequire" alt="" /><span>Casequire</span>
       </a>
       <button type="button" id="close-nav" class="icon-button mobile" data-act="close-nav" aria-label="Close navigation"><i data-icon="x"></i></button>
-      <nav aria-label="Main navigation">
-        <p class="nav-label">Workspace</p>
-        <div id="main-nav"></div>
-        <div class="nav-rule"></div>
-        <p class="nav-label">Library</p>
-        <div id="library-nav"></div>
-      </nav>
+      <nav id="workspace-nav" aria-label="Main navigation"></nav>
       <div class="side-foot">
         <div class="side-rule"></div>
         <button class="nav-btn" data-act="settings">
@@ -55,7 +49,7 @@
             aria-label="Open navigation"
           >
             <i data-icon="menu"></i></button
-          ><i data-icon="panel" class="desktop"></i
+          ><button type="button" id="sidebar-toggle" class="icon-button desktop" aria-controls="sidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"><i data-icon="panel"></i></button
           ><span class="desktop">Workspace</span
           ><span class="slash desktop">/</span><b id="crumb">Dashboard</b><a class="compact-brand" href="#dashboard">Casequire</a>
         </div>

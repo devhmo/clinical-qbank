@@ -207,10 +207,14 @@ button {
 .soft:hover {
   background: var(--soft);
 }
-.nav-rule {
-  height: 1px;
-  background: var(--line);
-  margin: 21px 11px;
+.nav-group + .nav-group {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 18px;
+}
+@media (width > 850px) {
+  body.sidebar-collapsed #sidebar { display: none; }
+  body.sidebar-collapsed #workspace { margin-left: 0; }
 }
 .side-foot {
   margin-top: auto;

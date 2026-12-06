@@ -232,18 +232,15 @@ function filterQuestionRows(container) {
 function showSessionMenu(attempt, mainMenu = false) {
   if (!attempt) return
   const answered = Object.keys(attempt.answers).length
-  const links = [['dashboard', 'Dashboard'], ['statistics', 'Statistics'], ['library', 'Library'], ['custom', 'Custom practice'],
-    ['results', 'Results'], ['bookmarks', 'Bookmarks'], ['data', 'My data']]
   dialog.classList.remove('study-pause')
   dialog.classList.add('session-drawer')
   dialog.setAttribute('aria-label', 'Session navigation')
   $('modal').innerHTML = '<header class="drawer-tabs"><button data-act="close" class="icon-button" aria-label="Close navigation">' +
-    icon('menu') + '</button><div class="drawer-switch"><button data-act="session-main" aria-pressed="' + mainMenu + '">Main menu</button>' +
+    icon('x') + '</button><div class="drawer-switch"><button data-act="session-main" aria-pressed="' + mainMenu + '">Main menu</button>' +
     '<button data-act="palette" aria-pressed="' + !mainMenu + '">Questions</button></div></header>' +
-    '<h2>' + esc(attempt.name) + '</h2><div class="drawer-progress">' + answered + ' / ' + attempt.refs.length +
+    '<h2>' + esc(attempt.name) + '</h2><div class="drawer-progress">' + answered + ' / ' + attempt.refs.length + ' answered' +
     '<progress aria-label="Session progress" value="' + answered + '" max="' + attempt.refs.length + '"></progress></div>' +
-    (mainMenu ? '<nav class="drawer-list" aria-label="Main menu">' +
-      links.map(([path, label]) => '<a href="#' + path + '">' + label + '</a>').join('') + '</nav>'
+    (mainMenu ? '<nav class="drawer-list drawer-main" aria-label="Main menu">' + navigationLinks() + '</nav>'
       : questionRows(attempt, 'drawer-question-filter')) +
     '<footer class="drawer-clock">' + icon('stopwatch') +
     '<div><b id="session-elapsed"></b><small>Session</small></div>' +
@@ -253,6 +250,7 @@ function showSessionMenu(attempt, mainMenu = false) {
   filterQuestionRows(dialog)
   updateReaderClocks(attempt)
   if (!dialog.open) dialog.showModal()
+  else dialog.querySelector('.drawer-switch [aria-pressed="true"]')?.focus({ preventScroll: true })
   dialog.querySelector('[aria-current="step"]:not([hidden])')?.scrollIntoView({ block: 'nearest' })
 }
 

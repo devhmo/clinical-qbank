@@ -254,34 +254,29 @@ function theme() {
     'Switch to ' + (db.theme === 'dark' ? 'light' : 'dark') + ' theme',
   )
 }
-function nav() {
-  const links = (rows) =>
-    rows
-      .map(
-        ([id, label, ico]) =>
-          '<a class="nav-btn ' +
-          (route().split('/')[0] === id ? 'sel' : '') +
-          '" href="#' +
-          id +
-          '" ' +
-          (route().split('/')[0] === id ? 'aria-current="page"' : '') +
-          '>' +
-          icon(ico) +
-          label +
-          '</a>',
-      )
-      .join('')
-  $('main-nav').innerHTML = links([
+const navigationGroups = [
+  ['Workspace', [
     ['dashboard', 'Dashboard', 'dashboard'],
     ['custom', 'Custom practice', 'sliders'],
     ['results', 'Results', 'clipboard'],
     ['statistics', 'Statistics', 'chart'],
-  ])
-  $('library-nav').innerHTML = links([
+  ]],
+  ['Library', [
     ['library', 'Library', 'book'],
     ['bookmarks', 'Bookmarks', 'bookmark'],
     ['data', 'My data', 'database'],
-  ])
+  ]],
+]
+function navigationLinks(current = '') {
+  return navigationGroups.map(([group, links]) =>
+    '<div class="nav-group"><p class="nav-label">' + group + '</p>' +
+    links.map(([path, label, symbol]) => '<a class="nav-btn' + (current === path ? ' sel' : '') +
+      '" href="#' + path + '"' + (current === path ? ' aria-current="page"' : '') + '>' +
+      icon(symbol) + label + '</a>').join('') + '</div>'
+  ).join('')
+}
+function nav() {
+  $('workspace-nav').innerHTML = navigationLinks(route().split('/')[0])
 }
 function setPage(s) {
   $('crumb').textContent = s
@@ -290,11 +285,29 @@ function setPage(s) {
   theme()
 }
 const compactNav = window.matchMedia('(max-width: 850px)')
+const sidebarKey = 'casequire-sidebar-collapsed'
+let sidebarCollapsed = false
+try { sidebarCollapsed = localStorage.getItem(sidebarKey) === 'true' } catch {}
+function syncSidebar() {
+  const collapsed = !compactNav.matches && sidebarCollapsed
+  document.body.classList.toggle('sidebar-collapsed', collapsed)
+  $('sidebar').inert = compactNav.matches ? !document.body.classList.contains('nav-open') : collapsed
+  const toggle = $('sidebar-toggle')
+  toggle.setAttribute('aria-expanded', String(!collapsed))
+  toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+  toggle.setAttribute('aria-label', toggle.title)
+}
+$('sidebar-toggle').addEventListener('click', () => {
+  sidebarCollapsed = !sidebarCollapsed
+  syncSidebar()
+  try { localStorage.setItem(sidebarKey, String(sidebarCollapsed)) } catch {}
+})
+syncSidebar()
 function closeMenu(restoreFocus = false) {
   const wasOpen = document.body.classList.contains('nav-open')
   document.body.classList.remove('nav-open')
   $('scrim').hidden = true
-  $('sidebar').inert = compactNav.matches
+  syncSidebar()
   $('workspace').inert = false
   $('menu').setAttribute('aria-expanded', 'false')
   if (wasOpen && restoreFocus && compactNav.matches) $('menu').focus()
