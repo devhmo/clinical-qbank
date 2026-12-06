@@ -510,3 +510,22 @@ dialog.session-drawer {
 
 :is(.note-input, .note-copy) table { border-collapse: collapse; max-width: 100%; }
 :is(.note-input, .note-copy) :is(td, th) { border: 1px solid var(--line); padding: .25em .5em; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes answer-pick {
+    0% { transform: scale(.9); }
+    60% { transform: scale(1.07); }
+    100% { transform: scale(1); }
+  }
+  .answer-picked > :is(strong, .answer-letter) { animation: answer-pick 190ms ease-out; }
+  .reveal-rationale[open] > .answer-body { animation: panel-appear 170ms ease-out; }
+  .question-actions:not([hidden]), .reader-font-popover:not([hidden]),
+  .note-tool-menu[open] .choices, .note-editor { animation: panel-appear 135ms ease-out; }
+
+  @keyframes side-panel-appear {
+    from { opacity: .65; translate: var(--enter-offset) 0; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  #lab-pane:not([hidden]) { --enter-offset: 12px; animation: side-panel-appear 170ms ease-out; }
+  dialog.session-drawer[open] { --enter-offset: -12px; animation: side-panel-appear 170ms ease-out; }
+}

@@ -1465,7 +1465,10 @@ function choose(label) {
   const state = a.mode === 'study' ? choiceState(a, q) : null
   if (state?.revealed.has(label)) {
     const detail = content.querySelector('details[data-rationale="' + CSS.escape(label) + '"]')
-    if (detail) detail.open = !detail.open
+    if (detail) {
+      detail.classList.add('reveal-rationale')
+      detail.open = !detail.open
+    }
     return
   }
   if (a.eliminated?.[a.at]?.includes(label)) return
@@ -1482,7 +1485,10 @@ function choose(label) {
   question(a)
   const selector = state ? 'details[data-rationale="' + CSS.escape(label) + '"] summary'
     : 'button[data-option="' + CSS.escape(label) + '"]'
-  content.querySelector(selector)?.focus({ preventScroll: true })
+  const choice = content.querySelector(selector)
+  choice?.classList.add('answer-picked')
+  choice?.closest('details')?.classList.add('reveal-rationale')
+  choice?.focus({ preventScroll: true })
 }
 function toggleStrike(label) {
   const a = currentA()
@@ -1965,8 +1971,12 @@ function action(type) {
     }
     case 'show-answer':
       if (a?.mode === 'study' && !a.finished && !a.pausedAt && qData(a)) {
+        const alreadyOpen = new Set([...content.querySelectorAll('details[data-rationale][open]')].map(el => el.dataset.rationale))
         revealStudyAnswer(a, qData(a))
         question(a)
+        for (const detail of content.querySelectorAll('details[data-rationale][open]')) {
+          if (!alreadyOpen.has(detail.dataset.rationale)) detail.classList.add('reveal-rationale')
+        }
         $('toggle-explanations')?.focus({ preventScroll: true })
         if (!a.answers[a.at]) notice('Answer revealed without recording an answer')
       }
@@ -1980,6 +1990,7 @@ function action(type) {
         save()
       }
       content.querySelectorAll('details[data-rationale]').forEach((detail) => {
+        if (show && !detail.open) detail.classList.add('reveal-rationale')
         detail.open = show
       })
       updateExplanationToggle()
@@ -2073,6 +2084,7 @@ document.addEventListener('click', (e) => {
       return
     }
   }
+  if (target?.matches('summary.answer-summary')) target.parentElement.classList.add('reveal-rationale')
   const b = e.target.closest('button')
   if (!b || b.disabled) return
   if (b.id === 'menu') {

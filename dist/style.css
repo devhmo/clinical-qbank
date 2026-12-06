@@ -105,8 +105,20 @@ button {
     border-color 0.15s,
     transform 0.15s;
 }
-button:active:not(:disabled) {
-  transform: translateY(1px);
+@media (prefers-reduced-motion: no-preference) {
+  button:active:not(:disabled) { transform: translateY(1px); }
+
+  @keyframes panel-appear {
+    from { opacity: .5; translate: 0 4px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+  dialog[open]:not(.session-drawer) { animation: panel-appear 150ms ease-out; }
+
+  @keyframes backdrop-appear {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  dialog[open]::backdrop, .scrim:not([hidden]) { animation: backdrop-appear 140ms ease-out; }
 }
 .skip {
   position: fixed;
