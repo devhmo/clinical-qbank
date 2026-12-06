@@ -989,6 +989,8 @@ function rich(raw, keys = false) {
     'sub',
     'sup',
     'table',
+    'caption',
+    'tfoot',
     'tbody',
     'tr',
     'td',
@@ -1049,6 +1051,9 @@ function rich(raw, keys = false) {
         : inside
     }
     if (tag === 'br' || tag === 'hr') return '<' + tag + '>'
+    if (tag === 'table')
+      return '<div class="reader-table" tabindex="0" role="region" aria-label="Question table"><table>' +
+        inside + '</table></div>'
     if (tag === 'th' || tag === 'td') {
       const spans = ['rowspan', 'colspan'].map((attr) => {
         const value = node.getAttribute(attr)
