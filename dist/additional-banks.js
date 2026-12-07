@@ -30,32 +30,64 @@ const additionalBanks = (() => {
     recordPage(title, '<div class="extra-bank">' + body + '</div>', parent)
   }
 
-  async function catalog() {
-    const response = await fetch('banks/catalog.json')
-    if (!response.ok) throw Error('Published banks could not be loaded.')
+  let catalogRequest
+  const publishedBanks = new Map()
+  const practiceIndexes = new Map()
+
+  async function fetchBankJson(path, error) {
+    const response = await fetch('banks/' + path)
+    if (!response.ok) throw Error(error)
     return response.json()
   }
-  async function loadBank(id) {
-    if (!id.startsWith('published-')) return read('banks', id)
-    const key = id.slice('published-'.length)
-    if (!/^[a-z0-9_-]+$/.test(key)) return
-    const entry = (await catalog()).find(item => item.id === key)
-    if (!entry) return
-    const classified = entry.taxonomy ? await loadTaxonomy(entry.taxonomy) : []
-    return { ...entry, id, key, classified, published: true }
+
+  function catalog() {
+    catalogRequest ??= fetchBankJson('catalog.json', 'Published banks could not be loaded.')
+      .catch(error => { catalogRequest = null; throw error })
+    return catalogRequest
   }
 
-  const taxonomies = new Map()
-  function loadTaxonomy(file) {
-    if (!taxonomies.has(file)) {
-      const request = fetch('banks/' + file).then(response => {
-        if (!response.ok) throw Error('The topic index could not be loaded.')
-        return response.json()
-      }).then(topics => topics.map(topic => ({ ...topic, count: topic.questions.length })))
-        .catch(error => { taxonomies.delete(file); throw error })
-      taxonomies.set(file, request)
+  function cachedRequest(requests, key, load) {
+    if (!requests.has(key)) {
+      const request = load().catch(error => { requests.delete(key); throw error })
+      requests.set(key, request)
     }
-    return taxonomies.get(file)
+    return requests.get(key)
+  }
+
+  function loadBank(id) {
+    if (!id.startsWith('published-')) return read('banks', id)
+    return cachedRequest(publishedBanks, id, async () => {
+      const key = id.slice('published-'.length)
+      if (!/^[a-z0-9_-]+$/.test(key)) return
+      const entry = (await catalog()).find(item => item.id === key)
+      if (!entry) return
+      const topics = entry.taxonomy ? await fetchBankJson(entry.taxonomy, 'The topic index could not be loaded.') : []
+      const classified = topics.map(topic => ({ ...topic, count: topic.questions.length }))
+      return { ...entry, id, key, classified, published: true }
+    })
+  }
+
+  function classificationFor(bank) {
+    return new Map((bank.classified || []).flatMap(topic => topic.questions.map(id => [id, topic])))
+  }
+
+  async function practiceQuestions(bank) {
+    const key = refKey(bank.id)
+    if (!bank.questionIndex || cache.has(key)) return (await loadTest(key)).questions
+    return cachedRequest(practiceIndexes, bank.id, async () => {
+      try {
+        const byTopic = await fetchBankJson(bank.questionIndex, 'The question index could not be loaded.')
+        const classification = classificationFor(bank)
+        return bank.topics.flatMap(topic => {
+          const ids = byTopic[topic.id]
+          if (!Array.isArray(ids) || ids.length !== topic.count || ids.some(id => typeof id !== 'string' || !id))
+            throw Error('The question index does not match this collection.')
+          return ids.map(sourceId => ({ sourceId, sourceTopic: topic.id, classifiedTopic: classification.get(sourceId) }))
+        })
+      } catch {
+        return (await loadTest(key)).questions
+      }
+    })
   }
 
   async function publishedQuestions(bank) {
@@ -248,7 +280,6 @@ const additionalBanks = (() => {
   async function customPage(bank, topic, version) {
     const state = builderFor(bank)
     const tree = topicTree(bank)
-    const path = 'banks/' + bank.id
     if (topic) {
       state.selected = new Set([topic.id])
       state.scope = 'selected'
@@ -259,9 +290,6 @@ const additionalBanks = (() => {
       }))
     }
     const key = refKey(bank.id)
-    collectionPage(bank, 'custom', 'Custom practice', '<p class="record-empty" role="status">Loading questions…</p>')
-    const reader = await loadTest(key)
-    if (version !== routeVersion) return
     const picker = tree.length ? libraryMarkup(tree, state) : '<p class="record-empty">No topics in this collection.</p>'
     collectionPage(bank, 'custom', 'Custom practice', practiceBuilder(state, state.mode, picker, 'bank-', 'Entire collection'))
     const form = content.querySelector('#bank-builder')
@@ -269,34 +297,30 @@ const additionalBanks = (() => {
     const countField = field('num-q')
     const duration = field('exam-duration')
     const start = field('start-custom')
-    const ids = new Set(reader.questions.map((q, n) => String(q.sourceId ?? n + 1).toLowerCase()))
+    let questions, ids, busy = false
     const attempts = db.collectionAttempts.filter(a => a.collection === bank.id)
     const bookmarks = db.collectionBookmarks.filter(ref => ref.t === key)
     const refGroups = new Map()
-    reader.questions.forEach((q, n) => {
-      const group = q.classifiedTopic?.id || q.sourceTopic
-      if (!refGroups.has(group)) refGroups.set(group, [])
-      refGroups.get(group).push({ t: key, n, group })
-    })
+    const sourceId = (question, n) => String(question.sourceId ?? n + 1)
     const groups = tree.flatMap(subject => subject.children.flatMap(chapter => chapter.children.map(t => t.id)))
-    if (!groups.length) groups.push(...refGroups.keys())
     const questionPool = () => filterPracticeRefs(
       groups.filter(group => state.scope === 'all' || state.selected.has(group))
         .flatMap(group => refGroups.get(group) || []),
-      state, attempts, bookmarks, ref => reader.questions[ref.n].id,
-      ref => reader.questions[ref.n].sourceId ?? ref.n + 1)
+      state, attempts, bookmarks, ref => key + ':' + ref.n,
+      ref => sourceId(questions[ref.n], ref.n))
     function updateTime() {
       duration.placeholder = countField.value ? 'Automatic (' + (Number(countField.value) + 10) + ' min)' : 'Automatic'
     }
     function sync() {
-      const count = questionPool().length
-      field('available').textContent = state.scope === 'selected' && !state.selected.size ? 'Choose at least one topic.'
+      const count = questions ? questionPool().length : 0
+      field('available').textContent = !questions ? 'Loading available questions…'
+        : state.scope === 'selected' && !state.selected.size ? 'Choose at least one topic.'
         : count ? fmt(count) + (count === 1 ? ' question available' : ' questions available') : 'No questions match these settings.'
       countField.max = Math.max(count, 1)
       countField.value = count ? Math.min(state.count, count) : ''
       countField.disabled = !count
-      start.disabled = !count
-      const missing = [...specificQuestionIds(state.qid)].filter(id => !ids.has(id))
+      start.disabled = !count || busy
+      const missing = ids ? [...specificQuestionIds(state.qid)].filter(id => !ids.has(id)) : []
       field('qid-status').textContent = missing.length ? 'Unknown IDs: ' + missing.join(', ') : ''
       updateTime()
     }
@@ -338,32 +362,60 @@ const additionalBanks = (() => {
         option.setAttribute('aria-pressed', option === modeOption)
       })
       field('duration-field').hidden = duration.disabled = state.mode !== 'exam'
-      start.textContent = startLabel(true, state.mode)
+      if (!busy) start.textContent = startLabel(true, state.mode)
     })
-    form.onsubmit = event => {
+    form.onsubmit = async event => {
       event.preventDefault()
+      if (!questions || busy) return
       const refs = chooseRefs(questionPool(), Number(countField.value), state.order).map(({ t, n }) => ({ t, n }))
       if (!refs.length) return
-      const selected = groups.length && state.scope === 'selected' && state.selected.size === 1
-        ? [...state.selected][0] : null
-      const name = state.name.trim() || (selected ? reader.questions[refs[0].n].classifiedTopic?.title ||
+      const selected = state.scope === 'selected' && state.selected.size === 1 ? [...state.selected][0] : null
+      const name = state.name.trim() || (selected ? questions[refs[0].n].classifiedTopic?.title ||
         bank.topics?.find(t => t.id === selected)?.title : null) || 'Custom practice'
-      const attempt = newAttempt(bank, refs, state.mode === 'exam' ? 'end' : 'immediate', selected ? { id: selected, title: name } : null)
-      attempt.name = name
-      if (state.mode === 'exam') attempt.deadline = attempt.start + (Number(state.duration) || refs.length + 10) * 60000
+      const exam = state.mode === 'exam'
+      const minutes = Number(state.duration) || refs.length + 10
+      const message = form.querySelector('.bank-error')
+      message.textContent = ''
+      busy = start.disabled = true
+      start.textContent = 'Loading questions…'
       try {
+        const reader = await loadTest(key)
+        if (version !== routeVersion || !form.isConnected) return
+        if (refs.some(({ n }) => !reader.questions[n] ||
+          sourceId(reader.questions[n], n) !== sourceId(questions[n], n))) {
+          throw Error('The question index has changed. Reopen Custom practice and try again.')
+        }
+        const attempt = newAttempt(bank, refs, exam ? 'end' : 'immediate', selected ? { id: selected, title: name } : null)
+        attempt.name = name
+        if (exam) attempt.deadline = attempt.start + minutes * 60000
         addAttempt(attempt)
-        start.disabled = true
         openAttempt(attempt)
       } catch (error) {
-        form.querySelector('.bank-error').textContent = error.message
+        message.textContent = error.message
+        busy = false
+        start.textContent = startLabel(true, state.mode)
+        sync()
       }
     }
     bindLibrary(form.querySelector('.bank-library'), tree, state, sync)
     sync()
+    try {
+      questions = await practiceQuestions(bank)
+      if (version !== routeVersion || !form.isConnected) return
+      ids = new Set(questions.map((q, n) => sourceId(q, n).toLowerCase()))
+      questions.forEach((q, n) => {
+        const group = q.classifiedTopic?.id || q.sourceTopic
+        if (!refGroups.has(group)) refGroups.set(group, [])
+        refGroups.get(group).push({ t: key, n, group })
+      })
+      if (!groups.length) groups.push(...refGroups.keys())
+      sync()
+    } catch {
+      field('available').textContent = 'Available questions could not be loaded. Reopen Custom practice to retry.'
+    }
   }
 
-  function statisticsPage(bank, path, legacy) {
+  function statisticsPage(bank, path) {
     const attempts = db.collectionAttempts.filter(a => a.collection === bank.id)
     const sessions = attempts.filter(a => !a.single)
     const ongoing = sessions.filter(a => !a.finished).reverse()
@@ -380,13 +432,19 @@ const additionalBanks = (() => {
       }
     }
     const history = ongoing.length ? recordSection('In progress', ongoing.map(sessionRow).join('')) : ''
-    const previous = legacy && !sessions.length ? recordSection('Previous session',
-      recordRow(legacy.finished ? 'Completed session' : 'In progress', '', link(path + '/practice', legacy.finished ? 'Review' : 'Resume'))) : ''
+    const previous = sessions.length ? '' : '<div data-bank-legacy-session></div>'
     collectionPage(bank, 'statistics', 'Statistics', recordSection('Performance', recordFigures([
       ['Questions attempted', fmt(answered.size)], ['Answer accuracy', graded ? Math.round(100 * correct / graded) + '%' : '—'],
       ['Completed tests', fmt(completed.length)],
     ])) + previous + history + recordSection('Test results', completed.map(resultRow).join('') ||
       '<p class="record-empty">Completed practice sessions and exams appear here.</p>'))
+    const legacySlot = content.querySelector('[data-bank-legacy-session]')
+    if (legacySlot) read('sessions', bank.id).then(legacy => {
+      if (!legacy || !legacySlot.isConnected) return
+      legacySlot.innerHTML = recordSection('Previous session',
+        recordRow(legacy.finished ? 'Completed session' : 'In progress', '', link(path + '/practice', legacy.finished ? 'Review' : 'Resume')))
+    }).catch(() => {})
+
   }
 
   function bookmarksPage(bank) {
@@ -413,8 +471,7 @@ const additionalBanks = (() => {
 
   function readerData(bank, rows) {
     const key = refKey(bank.id)
-    const classification = new Map((bank.classified || []).flatMap(topic =>
-      topic.questions.map(id => [id, topic])))
+    const classification = classificationFor(bank)
     return { name: bank.name, questions: rows.map((row, index) => {
       const options = []
       const correct = []
@@ -528,26 +585,28 @@ const additionalBanks = (() => {
     try {
       if (id === 'new') return go('banks')
       if (!id) {
-        const [personal, published] = await Promise.all([read('banks'), catalog()])
+        const [personal, published] = await Promise.all([read('banks').catch(() => []), catalog()])
         if (!current()) return
         const rows = list => list.map(b => recordRow(b.name, [b.subject,b.source,b.count && fmt(b.count) + ' questions'].filter(Boolean).join(' · '), link('banks/' + b.id,'Open collection'))).join('')
         page('Other collections', (published.length ? recordSection('Published collections', rows(published.map(b => ({...b,id:'published-'+b.id})))) : '') +
           (personal.length ? recordSection('My collections', rows(personal)) : ''))
         return
       }
-      const [bank, session] = await Promise.all([loadBank(id), read('sessions',id)])
+      const bank = await loadBank(id)
       if (!current()) return
       if (!bank) return go('banks')
-      const attempt = attemptFor(id)
       if (view === 'practice') {
+        const attempt = attemptFor(id)
         if (attempt) return openAttempt(attempt, true)
+        const session = await read('sessions', id)
+        if (!current()) return
         if (!session) return go('banks/' + id)
         return await resumeLegacy(bank, session, version)
       }
       if (view === 'question' && /^\d+$/.test(topicId))
         return await openSingleQuestion(bank, Number(topicId), version)
       const path = 'banks/' + id
-      if (view === 'statistics') return statisticsPage(bank, path, session)
+      if (view === 'statistics') return statisticsPage(bank, path)
       if (view === 'bookmarks') return bookmarksPage(bank)
       if (view === 'custom') return await customPage(bank, null, version)
       if (view === 'topics') {

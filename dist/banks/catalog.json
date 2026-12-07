@@ -103,6 +103,7 @@
         "count": 22
       }
     ],
-    "taxonomy": "examy-topics.json"
+    "taxonomy": "examy-topics.json",
+    "questionIndex": "examy-question-index.json"
   }
 ]
