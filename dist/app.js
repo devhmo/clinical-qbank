@@ -208,6 +208,7 @@ const navigationGroups = [
     ['library', 'Library', 'book'],
     ['bookmarks', 'Bookmarks', 'bookmark'],
     ['data', 'My data', 'database'],
+    ['banks', 'Additional banks', 'layers'],
   ]],
 ]
 function navigationLinks(current = '') {
@@ -1756,6 +1757,8 @@ function render() {
     case 'results':
       history.replaceState(null, '', '#statistics/results')
       return statistics('results')
+    case 'banks':
+      return additionalBanks.render(id, source, version)
     case 'data':
       return dataPage()
     case 'test':
@@ -2356,7 +2359,7 @@ window.addEventListener('hashchange', () => {
   if (dialog.open) dialog.close()
   resetQuestionView()
   window.scrollTo(0, 0)
-  if (topics.length) render()
+  if (topics.length || route().split('/')[0] === 'banks') render()
 })
 function tick() {
   expire()
@@ -2377,6 +2380,7 @@ async function init() {
     .querySelectorAll('i[data-icon]')
     .forEach((el) => (el.innerHTML = icon(el.dataset.icon)))
   theme()
+  if (route().split('/')[0] === 'banks') render()
   try {
     const files = await Promise.all(
       ['catalog.json', 'subjects.json', 'taxonomy.json', 'categories.json', 'library.json'].map((name) => fetch(name)),
@@ -2386,8 +2390,9 @@ async function init() {
     indexCatalog(catalog, groups, taxonomy, categoryData)
     indexLibrary(libraryData)
     expire()
-    render()
+    if (route().split('/')[0] !== 'banks') render()
   } catch (e) {
+    if (route().split('/')[0] === 'banks') return
     content.innerHTML = empty(
       'Catalog unavailable',
       'Reload this page to try loading the catalog again.',

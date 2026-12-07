@@ -1,0 +1,18 @@
+.extra-bank { max-width: 49rem; }
+.bank-form { display: grid; gap: 1rem; max-width: 40rem; padding-block: 1rem; }
+.bank-form > label { display: grid; gap: .4rem; font-weight: 600; }
+.bank-form :is(input:not([type=radio]), textarea) { width: 100%; padding: .65rem; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); color: var(--text); font: inherit; font-weight: 400; }
+.bank-form textarea { resize: vertical; }
+.bank-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.bank-form legend { margin-bottom: .5rem; font-weight: 600; }
+.bank-form fieldset label { display: flex; gap: .65rem; align-items: baseline; padding: .5rem 0; cursor: pointer; }
+.bank-form .bank-question legend, .bank-feedback p { white-space: pre-wrap; }
+.bank-question label { border-bottom: 1px solid var(--line); }
+.bank-feedback { padding: .85rem 1rem; background: var(--soft); border-inline-start: 2px solid var(--accent); }
+.bank-feedback p { margin: .45rem 0 0; }
+.bank-actions, .bank-create { display: flex; flex-wrap: wrap; gap: .5rem; padding-block: 1rem; }
+.bank-form .btn { justify-self: start; }
+.extra-bank details > summary { cursor: pointer; }
+.extra-bank pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .75rem; background: var(--soft); }
+.bank-review { padding-block: .85rem; border-bottom: 1px solid var(--line); }
+.bank-error:empty { display: none; }
