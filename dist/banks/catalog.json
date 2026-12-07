@@ -1,1 +1,107 @@
-[]
+[
+  {
+    "id": "obs-and-gyne-khaled-abdelmalek",
+    "name": "Obs and Gyne · Dr. Khaled Abdelmalek",
+    "subject": "Obstetrics & Gynaecology",
+    "source": "Examy",
+    "count": 1631,
+    "topics": [
+      {
+        "id": "general-gynaecology",
+        "title": "General Gynaecology",
+        "group": "Gynaecology",
+        "count": 115
+      },
+      {
+        "id": "normal-pregnancy",
+        "title": "Normal Pregnancy",
+        "group": "Obstetrics",
+        "count": 101
+      },
+      {
+        "id": "endocrinology",
+        "title": "Endocrinology",
+        "group": "Gynaecology",
+        "count": 198
+      },
+      {
+        "id": "abnormal-pregnancy",
+        "title": "Abnormal Pregnancy",
+        "group": "Obstetrics",
+        "count": 290
+      },
+      {
+        "id": "anatomy-and-development",
+        "title": "Anatomy and Development",
+        "group": "Gynaecology",
+        "count": 88
+      },
+      {
+        "id": "normal-labour",
+        "title": "Normal Labour",
+        "group": "Obstetrics",
+        "count": 66
+      },
+      {
+        "id": "contraception",
+        "title": "Contraception",
+        "group": "Gynaecology",
+        "count": 54
+      },
+      {
+        "id": "abnormal-labour",
+        "title": "Abnormal Labour",
+        "group": "Obstetrics",
+        "count": 176
+      },
+      {
+        "id": "genital-infections",
+        "title": "Genital Infections",
+        "group": "Gynaecology",
+        "count": 126
+      },
+      {
+        "id": "fetology",
+        "title": "Fetology",
+        "group": "Obstetrics",
+        "count": 81
+      },
+      {
+        "id": "oncology",
+        "title": "Oncology",
+        "group": "Gynaecology",
+        "count": 167
+      },
+      {
+        "id": "normal-puerperium",
+        "title": "Normal Puerperium",
+        "group": "Obstetrics",
+        "count": 8
+      },
+      {
+        "id": "abnormal-puerperium",
+        "title": "Abnormal Puerperium",
+        "group": "Obstetrics",
+        "count": 12
+      },
+      {
+        "id": "operative-obstetrics",
+        "title": "Operative Obstetrics",
+        "group": "Obstetrics",
+        "count": 54
+      },
+      {
+        "id": "miscellaneous-gynaecology",
+        "title": "Miscellaneous Gynaecology",
+        "group": "Gynaecology",
+        "count": 73
+      },
+      {
+        "id": "miscellaneous-obstetrics",
+        "title": "Miscellaneous Obstetrics",
+        "group": "Obstetrics",
+        "count": 22
+      }
+    ]
+  }
+]

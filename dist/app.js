@@ -208,7 +208,7 @@ const navigationGroups = [
     ['library', 'Library', 'book'],
     ['bookmarks', 'Bookmarks', 'bookmark'],
     ['data', 'My data', 'database'],
-    ['banks', 'Additional banks', 'layers'],
+    ['banks', 'Other collections', 'layers'],
   ]],
 ]
 function navigationLinks(current = '') {
@@ -1758,7 +1758,7 @@ function render() {
       history.replaceState(null, '', '#statistics/results')
       return statistics('results')
     case 'banks':
-      return additionalBanks.render(id, source, version)
+      return additionalBanks.render(id, source, system, version)
     case 'data':
       return dataPage()
     case 'test':

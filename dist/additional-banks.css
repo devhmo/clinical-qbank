@@ -16,3 +16,11 @@
 .extra-bank pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .75rem; background: var(--soft); }
 .bank-review { padding-block: .85rem; border-bottom: 1px solid var(--line); }
 .bank-error:empty { display: none; }
+.bank-topics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 1.75rem; }
+.bank-topics h3 { margin: .85rem 0 .35rem; font-size: 1rem; }
+.bank-topics a { display: flex; align-items: center; justify-content: space-between; gap: .65rem; min-height: 44px; padding: .45rem .15rem; border-bottom: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.bank-topics a:hover { background: var(--soft); }
+.bank-topics small { flex-shrink: 0; color: var(--muted); }
+.bank-feedback-part + .bank-feedback-part { margin-top: .85rem; }
+.bank-prompt { white-space: pre-wrap; font-weight: 650; }
+@media (max-width: 620px) { .bank-topics { grid-template-columns: 1fr; } }
