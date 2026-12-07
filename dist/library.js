@@ -157,6 +157,8 @@ function practiceLibraryFolder() {
   builderSettings.system = ''
   builderSettings.category = ''
   builderSettings.libraryPath = folder.path
+  builderSettings.scope = 'selected'
+  builderSettings.collection = 'all'
   builderSettings.history = 'all'
   builderSettings.qid = ''
   builderSettings.name = ''
