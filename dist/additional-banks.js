@@ -24,38 +24,8 @@ const additionalBanks = (() => {
     })
   }
 
-  async function update(store, id, change) {
-    const db = await database()
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(store, 'readwrite')
-      const records = tx.objectStore(store)
-      const request = records.get(id)
-      tx.oncomplete = resolve
-      tx.onabort = () => reject(tx.error || Error('Could not save changes.'))
-      request.onsuccess = () => {
-        try { records.put(change(request.result)) }
-        catch (error) { reject(error); tx.abort() }
-      }
-    })
-  }
-
-  function questions(input) {
-    if (!Array.isArray(input) || !input.length) throw Error('Include at least one question.')
-    return input.map((q, i) => {
-      if (!q || typeof q.stem !== 'string' || !q.stem.trim() ||
-        !Array.isArray(q.choices) || q.choices.length < 2 ||
-        !q.choices.every(c => typeof c === 'string' && c.trim()) ||
-        !Number.isInteger(q.answer) || q.answer < 1 || q.answer > q.choices.length ||
-        (q.explanation != null && typeof q.explanation !== 'string'))
-        throw Error('Check question ' + (i + 1) + '. Include a stem, at least two choices and the correct answer number.')
-      return { stem: q.stem.trim(), choices: q.choices.map(c => c.trim()), answer: q.answer, explanation: q.explanation?.trim() || '' }
-    })
-  }
-
   const back = (path, label) => `<a class="back" href="#${path}">${icon('left')}${esc(label)}</a>`
   const link = (path, label) => `<a class="btn" href="#${path}">${esc(label)}</a>`
-  const errorBox = '<p class="bank-error" role="alert"></p>'
-  const sample = [{ stem: 'Example question', choices: ['First choice', 'Second choice'], answer: 2, explanation: 'Optional explanation.' }]
   function page(title, body, parent = '') {
     recordPage(title, '<div class="extra-bank">' + body + '</div>', parent)
   }
@@ -100,145 +70,337 @@ const additionalBanks = (() => {
     return groups.flat()
   }
 
-  function bankTopics(bank, path) {
-    if (bank.classified.length) return classifiedTopics(bank.classified, path)
-    const groups = new Map()
-    for (const topic of bank.topics) {
-      if (!groups.has(topic.group)) groups.set(topic.group, [])
-      groups.get(topic.group).push(topic)
-    }
-    return recordSection('Topics', '<div class="bank-topics">' + Array.from(groups, ([group, entries]) =>
-      `<section><h3>${esc(group)}</h3>${entries.map(topic =>
-        `<a href="#${path}/topics/${topic.id}"><span>${esc(topic.title)}</span><small>${fmt(topic.count)} questions</small></a>`).join('')}</section>`
-    ).join('') + '</div>')
+  const builders = new Map()
+
+  function builderFor(bank) {
+    if (!builders.has(bank.id)) builders.set(bank.id, {
+      scope: 'all', collection: 'all', history: 'all', order: 'random', qid: '', name: '', duration: '',
+      mode: 'study', count: 20, selected: new Set(), expanded: new Set(),
+    })
+    return builders.get(bank.id)
   }
 
-  function classifiedTopics(topics, path) {
+  function topicTree(bank) {
     const subjects = new Map()
-    for (const topic of topics) {
-      if (!subjects.has(topic.subject)) subjects.set(topic.subject, new Map())
-      const groups = subjects.get(topic.subject)
-      if (!groups.has(topic.group)) groups.set(topic.group, [])
-      groups.get(topic.group).push(topic)
+    for (const topic of bank.classified?.length ? bank.classified : bank.topics || []) {
+      const subject = topic.subject || bank.subject || bank.name
+      const chapter = topic.group || 'Topics'
+      if (!subjects.has(subject)) subjects.set(subject, new Map())
+      const chapters = subjects.get(subject)
+      if (!chapters.has(chapter)) chapters.set(chapter, [])
+      chapters.get(chapter).push(topic)
     }
-
-    return recordSection('Topics', '<div class="classified-topics">' + Array.from(subjects, ([subject, groups]) =>
-      `<section><h3>${esc(subject)}</h3>${Array.from(groups, ([group, entries]) => {
-        const total = entries.reduce((sum, topic) => sum + topic.count, 0)
-        return `<details class="classified-group">
-          <summary><span>${esc(group)}</span><small>${fmt(total)} questions</small></summary>
-          <ul>${entries.map(topic => `<li><a href="#${path}/topics/${topic.id}"><span>${esc(topic.title)}</span>
-            <small>${fmt(topic.count)}</small></a></li>`).join('')}</ul></details>`
-      }).join('')}</section>`
-    ).join('') + '</div>')
+    const makeFolder = (title, children, id) => ({
+      id, title, children, count: children.reduce((sum, child) => sum + child.count, 0),
+    })
+    return Array.from(subjects, ([title, chapters], i) =>
+      makeFolder(title, Array.from(chapters, ([chapter, entries], j) =>
+        makeFolder(chapter, entries, 'folder-' + i + '-' + j)), 'folder-' + i))
   }
 
-  function bindForm(handler) {
-    const form = content.querySelector('.extra-bank form')
-    form.onsubmit = async event => {
-      event.preventDefault()
-      const submit = event.submitter || form.querySelector('[type=submit]')
-      if (submit.disabled) return
-      submit.disabled = true
-      const message = form.querySelector('[role=alert]')
-      message.textContent = ''
-      try { await handler(new FormData(form), form) }
-      catch (error) { message.textContent = error.message || 'Could not save. Try again.' }
-      finally { submit.disabled = false }
+  function libraryMarkup(tree, state, action = '') {
+    const row = entry => {
+      const check = `<input class="bank-check" type="checkbox" data-bank-select="${esc(entry.id)}"
+        aria-label="Select ${esc(entry.title)}">`
+      const count = `<small title="${fmt(entry.count)} questions">${fmt(entry.count)}</small>`
+      if (!entry.children) return `<label class="bank-tree-row bank-topic-row">${check}
+        <span>${esc(entry.title)}</span>${count}</label>`
+      return `<div class="bank-folder">
+        <details data-bank-folder="${entry.id}"${state.expanded.has(entry.id) ? ' open' : ''}>
+          <summary>${icon('right')}${icon('folder')}<strong>${esc(entry.title)}</strong>${count}</summary>
+          <div class="bank-folder-content">${entry.children.map(row).join('')}</div>
+        </details>
+        <label class="bank-folder-check">${check}</label>
+      </div>`
     }
+    return `<div class="bank-library">
+      <label class="searchbox">${icon('search')}<input type="search" data-bank-search placeholder="Search topics" aria-label="Search collection topics"></label>
+      <div class="bank-tree" data-bank-tree>${tree.map(entry => row(entry)).join('')}</div>
+      <div class="bank-tree" data-bank-search-results hidden></div>
+      <div class="library-selection-bar bank-selection">
+        <span data-bank-count role="status"></span>${action}
+        <button type="button" class="btn" data-bank-select-matches hidden>Select search results</button>
+        <button type="button" class="btn" data-bank-clear>Clear selection</button>
+      </div></div>`
   }
 
-  function createPage() {
-    page('Create a collection', `<form class="bank-form">
-      <label>Collection name<input name="name" required maxlength="120"></label>
-      <label>Subject or subjects<input name="subject" maxlength="180" placeholder="Optional"></label>
-      <label>Source<input name="source" maxlength="240" placeholder="Optional"></label>
-      <p class="hint">Collections you create are stored in this browser.</p>
-      ${errorBox}<button type="submit" class="btn primary">Create collection</button></form>`, back('banks','Other collections'))
-    bindForm(async (data, form) => {
-      const id = crypto.randomUUID()
-      const name = data.get('name').trim()
-      if (!name) throw Error('Enter a collection name.')
-      await update('banks', id, () => ({ id, name, subject: data.get('subject').trim(), source: data.get('source').trim(), questions: [] }))
-      if (form.isConnected) go('banks/' + id)
-    })
-  }
-
-  function questionForm(bank, bulk) {
-    const path = 'banks/' + bank.id
-    page(bulk ? 'Import questions' : 'Add a question', `<form class="bank-form">${bulk ? `
-      <label>Question file (JSON)<input type="file" required name="file" accept=".json,application/json"></label>
-      <details><summary>JSON format</summary><p>Number the correct answer from 1. Imported questions are added to this bank.</p><pre>${esc(JSON.stringify(sample,null,2))}</pre></details>` : `
-      <label>Question<textarea required name="stem" rows="4"></textarea></label>
-      <label>Answer choices · one per line<textarea required name="choices" rows="4"></textarea></label>
-      <label>Correct answer number<input required type="number" min="1" step="1" name="answer"></label>
-      <label>Explanation (optional)<textarea name="explanation" rows="3"></textarea></label>`}
-      ${errorBox}<button class="btn primary" type="submit">${bulk ? 'Import questions' : 'Save question'}</button></form>`, back(path, bank.name))
-    bindForm(async (data, form) => {
-      let rows
-      if (bulk) {
-        let json
-        try { json = JSON.parse(await data.get('file').text()) }
-        catch { throw Error('Choose a valid JSON question file.') }
-        rows = questions(Array.isArray(json) ? json : json?.questions)
-      } else {
-        rows = questions([{ stem:data.get('stem'), choices:data.get('choices').split(/\r?\n/).filter(c => c.trim()), answer:Number(data.get('answer')), explanation:data.get('explanation') }])
-      }
-      await update('banks', bank.id, existing => ({ ...existing, questions: existing.questions.concat(rows) }))
-      cache.delete(refKey(bank.id))
-      if (form.isConnected) { go(path); notice(rows.length === 1 ? 'Question added' : rows.length + ' questions added') }
-    })
-  }
-
-  function bankHome(bank, session, topic, legacy) {
-    const path = 'banks/' + bank.id
-    const ongoing = (session || legacy) && !(session || legacy).finished
-    const resumePath = session ? 'session/' + session.id : path + '/practice'
-    const count = topic?.count ?? bank.count ?? bank.questions.length
-    let practice = '<p class="record-empty">Add questions to start a practice session.</p>'
-    if (ongoing) practice = recordRow('Current session', (session ? Object.keys(session.answers).length : legacy.answers.length) + ' of ' + (session?.refs.length ?? legacy.questions.length) + ' answered', link(resumePath,'Resume'))
-    else if (count) practice = `<form class="bank-form">
-      <label>Number of questions<input type="number" name="count" min="1" max="${count}" value="${Math.min(20,count)}" required></label>
-      <fieldset><legend>Show explanations</legend>
-        <label><input type="radio" name="feedback" value="immediate" ${session?.mode !== 'exam' ? 'checked' : ''}>After each answer</label>
-        <label><input type="radio" name="feedback" value="end" ${session?.mode === 'exam' ? 'checked' : ''}>After the session</label></fieldset>
-      ${errorBox}<button class="btn primary" type="submit">Start practice</button></form>`
-    page(topic?.title || bank.name, `<p class="record-caption">${[...(topic ? [topic.subject, topic.group] : [bank.subject]), bank.source, fmt(count) + ' questions'].filter(Boolean).map(esc).join(' · ')}</p>` +
-      recordSection(topic || !bank.published ? 'Practice' : 'Practice all topics', practice) +
-      (bank.published && !topic ? bankTopics(bank, path) : '') +
-      (session?.finished || !session && legacy?.finished ? recordSection('Latest result',
-        recordRow('Completed session', session ? session.score.right + ' of ' + session.refs.length + ' correct' : '',
-          link(session ? 'result/' + session.id : path + '/practice', 'Review answers'))) : '') +
-      collectionBookmarks(bank, path) +
-      (!bank.published ? recordSection('Bank tools', `<div class="bank-actions">${link(path+'/add','Add a question')}${link(path+'/import','Import JSON')}
-        ${bank.questions.length ? '<button class="btn" data-export-bank>Export questions</button>' : ''}</div>`) : ''), topic ? back(path, bank.name) : back('banks','Other collections'))
-    const exportButton = content.querySelector('[data-export-bank]')
-    if (exportButton) exportButton.onclick = () => downloadFile(JSON.stringify({name:bank.name,subject:bank.subject,source:bank.source,questions:bank.questions},null,2), 'question-bank.json','application/json')
-    if (!ongoing && count) bindForm(async (data, form) => {
-      const limit = Number(data.get('count'))
-      const key = refKey(bank.id)
-      const reader = await loadTest(key)
-      if (!form.isConnected) return
-      const current = attemptFor(bank.id)
-      if (current && !current.finished) return openAttempt(current)
-      const included = topic?.questions ? new Set(topic.questions) : null
-      const available = reader.questions.flatMap((question, n) => {
-        if (included ? !included.has(question.sourceId) : topic && question.sourceTopic !== topic.id) return []
-        return [{ t: key, n }]
+  function bindLibrary(root, tree, state, onSelection) {
+    if (!root) return
+    const entries = new Map()
+    const leaves = []
+    function index(entry) {
+      const ids = entry.children ? entry.children.flatMap(index) : [entry.id]
+      entries.set(entry.id, ids)
+      if (!entry.children) leaves.push(entry)
+      return ids
+    }
+    tree.forEach(index)
+    const counts = new Map(leaves.map(topic => [topic.id, topic.count]))
+    const searchTree = root.querySelector('[data-bank-tree]')
+    const searchResults = root.querySelector('[data-bank-search-results]')
+    const clear = root.querySelector('[data-bank-clear]')
+    const selectMatches = root.querySelector('[data-bank-select-matches]')
+    let matches = []
+    function sync() {
+      root.querySelectorAll('[data-bank-select]').forEach(input => {
+        const ids = entries.get(input.dataset.bankSelect)
+        const selected = ids.filter(id => state.selected.has(id)).length
+        input.checked = selected === ids.length
+        input.indeterminate = selected > 0 && !input.checked
       })
-      if (available.length !== count) throw Error('The topic index does not match the available questions.')
-      const attempt = newAttempt(bank, mix(available).slice(0, limit), data.get('feedback'), topic)
-      addAttempt(attempt)
-      openAttempt(attempt)
+      const total = [...state.selected].reduce((sum, id) => sum + (counts.get(id) || 0), 0)
+      root.querySelector('[data-bank-count]').textContent = state.selected.size
+        ? fmt(state.selected.size) + ' selected · ' + fmt(total) + ' questions'
+        : 'Select folders or topics'
+      clear.disabled = state.selected.size === 0
+      selectMatches.disabled = matches.every(topic => state.selected.has(topic.id))
+    }
+    root.addEventListener('toggle', event => {
+      const folder = event.target.dataset.bankFolder
+      if (!folder) return
+      if (event.target.open) state.expanded.add(folder)
+      else state.expanded.delete(folder)
+    }, true)
+    root.addEventListener('change', event => {
+      const list = entries.get(event.target.dataset.bankSelect)
+      if (!list) return
+      for (const id of list) {
+        if (event.target.checked) state.selected.add(id)
+        else state.selected.delete(id)
+      }
+      sync()
+      onSelection()
     })
+    clear.onclick = () => {
+      state.selected.clear()
+      sync()
+      onSelection()
+    }
+    selectMatches.onclick = () => {
+      matches.forEach(topic => state.selected.add(topic.id))
+      sync()
+      onSelection()
+    }
+    const search = root.querySelector('[data-bank-search]')
+    search.onkeydown = event => { if (event.key === 'Enter') event.preventDefault() }
+    search.oninput = event => {
+      const term = event.target.value.trim().toLowerCase()
+      searchResults.hidden = !term
+      searchTree.hidden = Boolean(term)
+      matches = term ? leaves.filter(topic => [topic.title, topic.group, topic.subject]
+        .some(value => value?.toLowerCase().includes(term))) : []
+      selectMatches.hidden = !matches.length
+      searchResults.innerHTML = matches.map(topic =>
+        `<label class="bank-tree-row bank-topic-row">
+          <input class="bank-check" type="checkbox" data-bank-select="${esc(topic.id)}" aria-label="Select ${esc(topic.title)}">
+          <span>${esc(topic.title)}<small>${esc(topic.group || '')}</small></span><small>${fmt(topic.count)}</small>
+        </label>`).join('') || '<p class="record-empty">No matching topics.</p>'
+      sync()
+    }
+    sync()
   }
 
-  function collectionBookmarks(bank, path) {
-    if (route() !== path) return ''
+  function collectionLinks(id) {
+    const path = 'banks/' + id
+    return [
+      [path, 'Library', 'book', 'library'], [path + '/custom', 'Custom practice', 'sliders', 'custom'],
+      [path + '/statistics', 'Statistics', 'chart', 'statistics'], [path + '/bookmarks', 'Bookmarks', 'bookmark', 'bookmarks'],
+    ]
+  }
+
+  function readerLinks(id) {
+    const items = [...collectionLinks(id), ['banks', 'Other collections', 'layers']]
+    return items.map(([path, title, symbol]) =>
+      `<a class="nav-btn" href="#${esc(path)}">${icon(symbol)}${esc(title)}</a>`).join('')
+  }
+
+  function collectionPage(bank, view, title, body) {
+    page(title, `<p class="record-caption">${[view !== 'library' && bank.name, bank.subject, bank.source,
+      fmt(bank.count ?? bank.questions.length) + ' questions'].filter(Boolean).map(esc).join(' · ')}</p>` +
+      recordTabs('Collection navigation', collectionLinks(bank.id).map(([path, label, , tab]) => [path, label, view === tab])) +
+      body, back('banks', 'Other collections'))
+  }
+
+  function libraryPage(bank, path) {
+    const state = builderFor(bank)
+    const tree = topicTree(bank)
+    const action = '<button type="button" class="btn primary" data-bank-practice>Practice selected</button>'
+    const topics = tree.length
+      ? libraryMarkup(tree, state, action)
+      : '<p class="record-empty">Topics are unavailable for this collection.</p>'
+    const exportQuestions = !bank.published && bank.questions.length
+      ? '<button type="button" class="btn" data-export-bank>Export questions</button>' : ''
+    collectionPage(bank, 'library', bank.name, recordSection('Browse topics', topics) + exportQuestions)
+    const start = content.querySelector('[data-bank-practice]')
+    if (start) start.onclick = () => {
+      state.scope = 'selected'
+      go(path + '/custom')
+    }
+    const sync = () => { if (start) start.disabled = !state.selected.size }
+    bindLibrary(content.querySelector('.bank-library'), tree, state, sync)
+    sync()
+    const exportButton = content.querySelector('[data-export-bank]')
+    if (exportButton) exportButton.onclick = () => downloadFile(
+      JSON.stringify({ name: bank.name, subject: bank.subject, source: bank.source, questions: bank.questions }, null, 2),
+      'question-bank.json', 'application/json')
+  }
+
+  async function customPage(bank, topic, version) {
+    const state = builderFor(bank)
+    const tree = topicTree(bank)
+    const path = 'banks/' + bank.id
+    if (topic) {
+      state.selected = new Set([topic.id])
+      state.scope = 'selected'
+      tree.forEach(subject => subject.children.forEach(chapter => {
+        if (!chapter.children.includes(topic)) return
+        state.expanded.add(subject.id)
+        state.expanded.add(chapter.id)
+      }))
+    }
+    const key = refKey(bank.id)
+    collectionPage(bank, 'custom', 'Custom practice', '<p class="record-empty" role="status">Loading questions…</p>')
+    const reader = await loadTest(key)
+    if (version !== routeVersion) return
+    const picker = tree.length ? libraryMarkup(tree, state) : '<p class="record-empty">No topics in this collection.</p>'
+    collectionPage(bank, 'custom', 'Custom practice', practiceBuilder(state, state.mode, picker, 'bank-', 'Entire collection'))
+    const form = content.querySelector('#bank-builder')
+    const field = name => form.querySelector('#bank-' + name)
+    const countField = field('num-q')
+    const duration = field('exam-duration')
+    const start = field('start-custom')
+    const ids = new Set(reader.questions.map((q, n) => String(q.sourceId ?? n + 1).toLowerCase()))
+    const attempts = db.collectionAttempts.filter(a => a.collection === bank.id)
+    const bookmarks = db.collectionBookmarks.filter(ref => ref.t === key)
+    const refGroups = new Map()
+    reader.questions.forEach((q, n) => {
+      const group = q.classifiedTopic?.id || q.sourceTopic
+      if (!refGroups.has(group)) refGroups.set(group, [])
+      refGroups.get(group).push({ t: key, n, group })
+    })
+    const groups = tree.flatMap(subject => subject.children.flatMap(chapter => chapter.children.map(t => t.id)))
+    if (!groups.length) groups.push(...refGroups.keys())
+    const questionPool = () => filterPracticeRefs(
+      groups.filter(group => state.scope === 'all' || state.selected.has(group))
+        .flatMap(group => refGroups.get(group) || []),
+      state, attempts, bookmarks, ref => reader.questions[ref.n].id,
+      ref => reader.questions[ref.n].sourceId ?? ref.n + 1)
+    function updateTime() {
+      duration.placeholder = countField.value ? 'Automatic (' + (Number(countField.value) + 10) + ' min)' : 'Automatic'
+    }
+    function sync() {
+      const count = questionPool().length
+      field('available').textContent = state.scope === 'selected' && !state.selected.size ? 'Choose at least one topic.'
+        : count ? fmt(count) + (count === 1 ? ' question available' : ' questions available') : 'No questions match these settings.'
+      countField.max = Math.max(count, 1)
+      countField.value = count ? Math.min(state.count, count) : ''
+      countField.disabled = !count
+      start.disabled = !count
+      const missing = [...specificQuestionIds(state.qid)].filter(id => !ids.has(id))
+      field('qid-status').textContent = missing.length ? 'Unknown IDs: ' + missing.join(', ') : ''
+      updateTime()
+    }
+    const settingFields = {
+      'collection-filter': 'collection', 'history-filter': 'history', 'mix-order': 'order',
+      'session-name': 'name', 'exam-duration': 'duration', 'specific-qids': 'qid',
+    }
+    form.addEventListener('change', event => {
+      const target = event.target
+      if (target.name === 'bank-topic-scope') {
+        state.scope = target.value
+        field('topic-picker').hidden = state.scope !== 'selected'
+        sync()
+      }
+      const setting = settingFields[target.id.slice('bank-'.length)]
+      if (setting && target.type === 'hidden') {
+        state[setting] = target.value
+        sync()
+      }
+    })
+    form.addEventListener('input', event => {
+      const target = event.target
+      if (target === countField) {
+        if (target.validity.valid) state.count = Number(target.value)
+        updateTime()
+        return
+      }
+      const setting = settingFields[target.id.slice('bank-'.length)]
+      if (!setting) return
+      state[setting] = target.value
+      if (setting === 'qid') sync()
+    })
+    form.addEventListener('click', event => {
+      const modeOption = event.target.closest('[data-bank-mode]')
+      if (!modeOption) return
+      state.mode = modeOption.dataset.bankMode
+      form.querySelectorAll('[data-bank-mode]').forEach(option => {
+        option.classList.toggle('chosen', option === modeOption)
+        option.setAttribute('aria-pressed', option === modeOption)
+      })
+      field('duration-field').hidden = duration.disabled = state.mode !== 'exam'
+      start.textContent = startLabel(true, state.mode)
+    })
+    form.onsubmit = event => {
+      event.preventDefault()
+      const refs = chooseRefs(questionPool(), Number(countField.value), state.order).map(({ t, n }) => ({ t, n }))
+      if (!refs.length) return
+      const selected = groups.length && state.scope === 'selected' && state.selected.size === 1
+        ? [...state.selected][0] : null
+      const name = state.name.trim() || (selected ? reader.questions[refs[0].n].classifiedTopic?.title ||
+        bank.topics?.find(t => t.id === selected)?.title : null) || 'Custom practice'
+      const attempt = newAttempt(bank, refs, state.mode === 'exam' ? 'end' : 'immediate', selected ? { id: selected, title: name } : null)
+      attempt.name = name
+      if (state.mode === 'exam') attempt.deadline = attempt.start + (Number(state.duration) || refs.length + 10) * 60000
+      try {
+        addAttempt(attempt)
+        start.disabled = true
+        openAttempt(attempt)
+      } catch (error) {
+        form.querySelector('.bank-error').textContent = error.message
+      }
+    }
+    bindLibrary(form.querySelector('.bank-library'), tree, state, sync)
+    sync()
+  }
+
+  function statisticsPage(bank, path, legacy) {
+    const attempts = db.collectionAttempts.filter(a => a.collection === bank.id)
+    const sessions = attempts.filter(a => !a.single)
+    const ongoing = sessions.filter(a => !a.finished).reverse()
+    const completed = sessions.filter(a => a.finished).sort((a, b) => b.finished - a.finished)
+    const answered = new Set()
+    let graded = 0, correct = 0
+    for (const attempt of attempts) {
+      if (!attempt.finished && attempt.mode === 'exam') continue
+      for (const [index, answer] of Object.entries(attempt.answers)) {
+        answered.add(attempt.refs[index].n)
+        if (answer.right === null) continue
+        graded++
+        if (answer.right) correct++
+      }
+    }
+    const history = ongoing.length ? recordSection('In progress', ongoing.map(sessionRow).join('')) : ''
+    const previous = legacy && !sessions.length ? recordSection('Previous session',
+      recordRow(legacy.finished ? 'Completed session' : 'In progress', '', link(path + '/practice', legacy.finished ? 'Review' : 'Resume'))) : ''
+    collectionPage(bank, 'statistics', 'Statistics', recordSection('Performance', recordFigures([
+      ['Questions attempted', fmt(answered.size)], ['Answer accuracy', graded ? Math.round(100 * correct / graded) + '%' : '—'],
+      ['Completed tests', fmt(completed.length)],
+    ])) + previous + history + recordSection('Test results', completed.map(resultRow).join('') ||
+      '<p class="record-empty">Completed practice sessions and exams appear here.</p>'))
+  }
+
+  function bookmarksPage(bank) {
     const bookmarked = db.collectionBookmarks.filter(ref => ref.t === refKey(bank.id))
-    if (!bookmarked.length) return ''
-    return recordSection('Bookmarked questions', bookmarked.map(ref =>
-      recordRow(ref.title, '', link(questionPath(ref), 'Open question'))).join(''))
+    const rows = bookmarked.map(ref => recordRow(ref.title, 'Question ' + fmt(ref.n + 1),
+      `<div class="record-actions">${link(questionPath(ref), 'Open question')}
+        <button type="button" class="icon-button" data-bank-remove="${ref.n}" aria-label="Remove bookmark for question ${ref.n + 1}">${icon('x')}</button></div>`)).join('')
+    collectionPage(bank, 'bookmarks', 'Bookmarks', recordSection('Saved questions · ' + fmt(bookmarked.length), rows ||
+      '<p class="record-empty">Save a question during a session to revisit it here.</p>'))
+    content.querySelectorAll('[data-bank-remove]').forEach(control => {
+      control.onclick = () => {
+        if (!toggleQ(refKey(bank.id), Number(control.dataset.bankRemove))) bookmarksPage(bank)
+      }
+    })
   }
 
   const refPrefix = 'collection:'
@@ -364,13 +526,13 @@ const additionalBanks = (() => {
   async function renderBanks(id, view, topicId, version) {
     const current = () => version === routeVersion
     try {
-      if (id === 'new') return createPage()
+      if (id === 'new') return go('banks')
       if (!id) {
         const [personal, published] = await Promise.all([read('banks'), catalog()])
         if (!current()) return
         const rows = list => list.map(b => recordRow(b.name, [b.subject,b.source,b.count && fmt(b.count) + ' questions'].filter(Boolean).join(' · '), link('banks/' + b.id,'Open collection'))).join('')
         page('Other collections', (published.length ? recordSection('Published collections', rows(published.map(b => ({...b,id:'published-'+b.id})))) : '') +
-          recordSection('My collections', `<div class="bank-create">${link('banks/new','Create a collection')}</div>` + (rows(personal) || '<p class="record-empty">Create a collection for a question source or subject, then add or import its questions.</p>')))
+          (personal.length ? recordSection('My collections', rows(personal)) : ''))
         return
       }
       const [bank, session] = await Promise.all([loadBank(id), read('sessions',id)])
@@ -384,14 +546,19 @@ const additionalBanks = (() => {
       }
       if (view === 'question' && /^\d+$/.test(topicId))
         return await openSingleQuestion(bank, Number(topicId), version)
-      if (!bank.published && ['add','import'].includes(view)) return questionForm(bank, view === 'import')
-      const topic = view === 'topics' && (bank.classified?.find(entry => entry.id === topicId) ||
-        bank.topics?.find(entry => entry.id === topicId))
-      if (view === 'topics' && !topic) return go('banks/' + id)
-      bankHome(bank, attempt, topic, session)
+      const path = 'banks/' + id
+      if (view === 'statistics') return statisticsPage(bank, path, session)
+      if (view === 'bookmarks') return bookmarksPage(bank)
+      if (view === 'custom') return await customPage(bank, null, version)
+      if (view === 'topics') {
+        const topic = bank.classified?.find(entry => entry.id === topicId || entry.aliases?.includes(topicId)) ||
+          (!bank.classified?.length && bank.topics?.find(entry => entry.id === topicId))
+        return topic ? await customPage(bank, topic, version) : go(path)
+      }
+      libraryPage(bank, path)
     } catch {
       if (current()) page('Other collections','<p role="alert">Could not open bank storage or load the bank. Reload this page to try again.</p>',back('banks','Other collections'))
     }
   }
-  return { render: renderBanks, loadQuestions, owns, validRef, validQuestionId, searchItems }
+  return { render: renderBanks, loadQuestions, owns, validRef, validQuestionId, searchItems, readerLinks }
 })()

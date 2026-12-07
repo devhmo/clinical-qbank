@@ -85,31 +85,40 @@ const builderSettings = {
   duration: '',
   qid: '',
 }
-function specificQuestionIds() {
-  return new Set(builderSettings.qid.toLowerCase().split(/[\s,;]+/).filter(Boolean))
+function specificQuestionIds(value = builderSettings.qid) {
+  return new Set(value.toLowerCase().split(/[\s,;]+/).filter(Boolean))
 }
 function matchingRefs() {
+  function* pool() {
+    for (const topic of topics) {
+      if (builderSettings.scope === 'selected' && !selectedTopics.has(topic.id)) continue
+      for (const ref of topic.refs) yield { ...ref, group: topic.id }
+    }
+  }
+  return filterPracticeRefs(pool(), builderSettings, db.attempts, db.questions, questionId)
+}
+function filterPracticeRefs(pool, settings, attempts, bookmarks, idFor, exactIdFor = idFor) {
   const latest = new Map(),
     everWrong = new Set(),
     flagged = new Set(),
     skipped = new Set()
-  for (const a of db.attempts) {
-    if (builderSettings.history === 'skipped' && a.finished)
-      a.refs.forEach((ref, i) => { if (!a.answers[i]) skipped.add(questionId(ref)) })
-    a.flags.forEach((i) => flagged.add(questionId(a.refs[i])))
+  for (const a of attempts) {
+    if (settings.history === 'skipped' && a.finished)
+      a.refs.forEach((ref, i) => { if (!a.answers[i]) skipped.add(idFor(ref)) })
+    a.flags.forEach((i) => flagged.add(idFor(a.refs[i])))
     if (!a.finished && a.mode === 'exam') continue
     for (const [k, v] of Object.entries(a.answers)) {
-      const id = questionId(a.refs[k])
+      const id = idFor(a.refs[k])
       if (!latest.has(id) || latest.get(id).at <= (v.at || a.start))
         latest.set(id, { at: v.at || a.start, right: v.right })
       if (v.right === false) everWrong.add(id)
     }
   }
-  const saved = new Set(db.questions.map((r) => questionId(r)))
+  const saved = new Set(bookmarks.map((r) => idFor(r)))
   const noted = new Set(db.notes.map(note => note.q))
   const collections = { saved, flagged, notes: noted }
-  const collection = collections[builderSettings.collection]
-  const specific = specificQuestionIds()
+  const collection = collections[settings.collection]
+  const specific = specificQuestionIds(settings.qid)
   const included = new Set(),
     refs = []
   const filters = {
@@ -121,26 +130,22 @@ function matchingRefs() {
     right: (id) => latest.get(id)?.right === true,
     skipped: (id) => skipped.has(id),
   }
-  for (const t of topics) {
-    if (builderSettings.scope === 'selected' && !selectedTopics.has(t.id)) continue
-    for (const ref of t.refs) {
-      const id = questionId(ref)
-      if (
-        included.has(id) ||
-        (collection && !collection.has(id)) ||
-        (specific.size && !specific.has(id.toLowerCase())) ||
-        !filters[builderSettings.history](id)
-      )
-        continue
-      included.add(id)
-      refs.push({ ...ref, group: t.id })
-    }
+  for (const ref of pool) {
+    const id = idFor(ref)
+    if (
+      included.has(id) ||
+      (collection && !collection.has(id)) ||
+      (specific.size && !specific.has(String(exactIdFor(ref)).toLowerCase())) ||
+      !filters[settings.history](id)
+    ) continue
+    included.add(id)
+    refs.push(ref)
   }
   return refs
 }
-function chooseRefs(pool, limit) {
-  if (builderSettings.order === 'random') return mix(pool).slice(0, limit)
-  if (builderSettings.order === 'ordered') return pool.slice(0, limit)
+function chooseRefs(pool, limit, order = builderSettings.order) {
+  if (order === 'random') return mix(pool).slice(0, limit)
+  if (order === 'ordered') return pool.slice(0, limit)
   const groups = new Map()
   for (const ref of pool) {
     if (!groups.has(ref.group)) groups.set(ref.group, [])
@@ -345,7 +350,7 @@ function sessionRow(a) {
     '<div class="active-session"><div><strong>' +
     esc(a.name) +
     '</strong><p>' +
-    esc(a.mode === 'exam' ? 'Timed exam' : 'Study session') +
+    esc(a.mode === 'exam' ? a.deadline ? 'Timed exam' : 'Exam' : 'Study session') +
     ' · ' +
     n +
     ' of ' +
@@ -579,7 +584,7 @@ function renderCategories(available, term) {
     }
   }
 }
-function modes() {
+function modes(sessionMode = mode, optionAttribute = 'data-mode') {
   return (
     '<div class="modes">' +
     [
@@ -589,11 +594,11 @@ function modes() {
       .map(
         ([v, t, s, i]) =>
           '<button type="button" class="mode ' +
-          (mode === v ? 'chosen' : '') +
-          '" data-mode="' +
+          (sessionMode === v ? 'chosen' : '') +
+          '" ' + optionAttribute + '="' +
           v +
           '" aria-pressed="' +
-          (mode === v) +
+          (sessionMode === v) +
           '">' +
           icon(i) +
           '<span><strong>' +
@@ -606,8 +611,8 @@ function modes() {
     '</div>'
   )
 }
-function startLabel(customized) {
-  return mode === 'exam' ? 'Start exam' : customized ? 'Start custom practice' : 'Start practice'
+function startLabel(customized, sessionMode = mode) {
+  return sessionMode === 'exam' ? 'Start exam' : customized ? 'Start custom practice' : 'Start practice'
 }
 function info(t, source, system) {
   setPage('Topic')
@@ -759,61 +764,67 @@ function builderCategoryControl() {
     ...available.map((group) => [group.title, group.title]),
   ], builderSettings.category)
 }
-function custom() {
-  const choosing = builderSettings.scope === 'selected'
-  const history = selectControl('history-filter','Answer history', [
+function practiceBuilder(settings, sessionMode, topicPicker, prefix = '', entireBankLabel = 'Entire bank') {
+  const id = name => prefix + name
+  const choosing = settings.scope === 'selected'
+  const history = selectControl(id('history-filter'),'Answer history', [
     ['all','Any history'], ['unseen','Not attempted'], ['answered','Previously answered'],
     ['wrong','Last answer incorrect'], ['everWrong','Ever answered incorrectly'],
     ['right','Last answer correct'], ['skipped','Skipped in a completed test'],
-  ],builderSettings.history)
-  const collection = selectControl('collection-filter','Question pool', [
+  ],settings.history)
+  const collection = selectControl(id('collection-filter'),'Question pool', [
     ['all','All questions'], ['saved','Bookmarked questions'], ['flagged','Flagged for review'],
     ['notes','Questions with notes'],
-  ],builderSettings.collection)
-  const order = selectControl('mix-order','Question order', [
+  ],settings.collection)
+  const order = selectControl(id('mix-order'),'Question order', [
     ['random','Random order'], ['balanced','Spread evenly across topics'], ['ordered','Topic order'],
-  ],builderSettings.order)
-  const subject = selectControl('pick-subject','Subject', [
-    ['', 'All subjects'], ...Array.from(subjects.values(), s => [s.id,s.title]),
-  ],builderSettings.subject)
-  recordPage('Custom practice', `<form id="builder" class="practice-builder">
-    <section class="build-section"><h2>Session mode</h2>${modes()}
-      <label class="build-control exam-time" id="duration-field"${mode === 'exam' ? '' : ' hidden'}>Time limit (minutes)
-        <input type="number" id="exam-duration" min="1" max="1440" placeholder="Automatic" value="${esc(builderSettings.duration)}"${mode === 'exam' ? '' : ' disabled'}>
+  ],settings.order)
+  return `<form id="${id('builder')}" class="practice-builder">
+    <section class="build-section"><h2>Session mode</h2>${modes(sessionMode, prefix ? 'data-bank-mode' : 'data-mode')}
+      <label class="build-control exam-time" id="${id('duration-field')}"${sessionMode === 'exam' ? '' : ' hidden'}>Time limit (minutes)
+        <input type="number" id="${id('exam-duration')}" min="1" max="1440" placeholder="Automatic" value="${esc(settings.duration)}"${sessionMode === 'exam' ? '' : ' disabled'}>
       </label>
     </section>
     <section class="build-section"><h2>Question selection</h2>
       <fieldset class="build-scope"><legend>Topics</legend>
-        <label><input type="radio" name="topic-scope" value="all"${choosing ? '' : ' checked'}>Entire bank</label>
-        <label><input type="radio" name="topic-scope" value="selected"${choosing ? ' checked' : ''}>Choose topics</label>
+        <label><input type="radio" name="${id('topic-scope')}" value="all"${choosing ? '' : ' checked'}>${entireBankLabel}</label>
+        <label><input type="radio" name="${id('topic-scope')}" value="selected"${choosing ? ' checked' : ''}>Choose topics</label>
       </fieldset>
-      <div id="topic-picker"${choosing ? '' : ' hidden'}>
-        <div class="build-grid">${subject}<div id="pick-system-field">${builderSystemControl()}</div>
-          <div id="pick-category-field">${builderCategoryControl()}</div></div>
-        <label class="searchbox">${icon('search')}<input type="search" id="pick-search" aria-label="Search topics" placeholder="Search topics in this folder"></label>
-        <nav id="pick-location" aria-label="Topic location"></nav>
-        <div class="picklist" id="picks"></div>
-        <div class="pick-actions">${button('Add all matching topics','select-all')} ${button('Clear selection','clear-topics','plain')}</div>
-        <div class="tags" id="picked"></div>
+      <div id="${id('topic-picker')}"${choosing ? '' : ' hidden'}>
+        ${topicPicker}
       </div>
       <div class="build-grid build-filters">${collection}${history}</div>
     </section>
-    <details class="builder-advanced"${builderSettings.qid || builderSettings.name || builderSettings.order !== 'random' ? ' open' : ''}>
+    <details class="builder-advanced"${settings.qid || settings.name || settings.order !== 'random' ? ' open' : ''}>
       <summary>More options <small>Order, question IDs and session name</small></summary>
       <div class="build-grid">${order}<label class="build-control">Session name
-        <input id="session-name" maxlength="100" placeholder="Optional" value="${esc(builderSettings.name)}"></label></div>
+        <input id="${id('session-name')}" maxlength="100" placeholder="Optional" value="${esc(settings.name)}"></label></div>
       <label class="build-control">Specific question IDs
-        <textarea id="specific-qids" rows="2" placeholder="Separate IDs with spaces or commas">${esc(builderSettings.qid)}</textarea></label>
-      <p class="hint" id="qid-status" role="status"></p>
+        <textarea id="${id('specific-qids')}" rows="2" placeholder="Separate IDs with spaces or commas">${esc(settings.qid)}</textarea></label>
+      <p class="hint" id="${id('qid-status')}" role="status"></p>
     </details>
     <div class="build-launch">
-      <div><label class="build-control" for="num-q">Number of questions</label>
-        <div class="build-count"><input id="num-q" type="number" inputmode="numeric" min="1" step="1" required aria-describedby="available">
-          <span class="hint" id="available" role="status"></span></div></div>
-      <button type="submit" class="btn primary" id="start-custom">${startLabel(true)}</button>
+      <div><label class="build-control" for="${id('num-q')}">Number of questions</label>
+        <div class="build-count"><input id="${id('num-q')}" type="number" inputmode="numeric" min="1" step="1" required aria-describedby="${id('available')}">
+          <span class="hint" id="${id('available')}" role="status"></span></div></div>
+      <button type="submit" class="btn primary" id="${id('start-custom')}">${startLabel(true, sessionMode)}</button>
     </div>
-  </form>`)
-  if (choosing) picker()
+    ${prefix ? '<p class="bank-error" role="alert"></p>' : ''}
+  </form>`
+}
+function custom() {
+  const subject = selectControl('pick-subject','Subject', [
+    ['', 'All subjects'], ...Array.from(subjects.values(), s => [s.id,s.title]),
+  ],builderSettings.subject)
+  const pickerMarkup = `<div class="build-grid">${subject}<div id="pick-system-field">${builderSystemControl()}</div>
+        <div id="pick-category-field">${builderCategoryControl()}</div></div>
+      <label class="searchbox">${icon('search')}<input type="search" id="pick-search" aria-label="Search topics" placeholder="Search topics in this folder"></label>
+      <nav id="pick-location" aria-label="Topic location"></nav>
+      <div class="picklist" id="picks"></div>
+      <div class="pick-actions">${button('Add all matching topics','select-all')} ${button('Clear selection','clear-topics','plain')}</div>
+      <div class="tags" id="picked"></div>`
+  recordPage('Custom practice', practiceBuilder(builderSettings, mode, pickerMarkup))
+  if (builderSettings.scope === 'selected') picker()
   else pickSummary()
 }
 function marksList() {
@@ -1131,7 +1142,7 @@ function finish(a, at = Date.now()) {
 function expire() {
   const now = Date.now()
   let updateList = false
-  for (const a of active()) {
+  for (const a of [...active(), ...db.collectionAttempts.filter(a => !a.finished)]) {
     if (a.deadline && now >= a.deadline) {
       finish(a, a.deadline)
       if (route() === 'session/' + a.id) {
@@ -1141,8 +1152,10 @@ function expire() {
       } else updateList = true
     }
   }
-  if (topics.length && updateList && !dialog.open && ['dashboard', 'results', 'test', 'statistics'].includes(route().split('/')[0]))
-    render()
+  const current = route().split('/')
+  if (topics.length && updateList && !dialog.open &&
+      (['dashboard', 'results', 'test', 'statistics'].includes(current[0]) ||
+        current[0] === 'banks' && current[2] === 'statistics')) render()
 }
 function timerText(a) {
   const sec = Math.max(0, Math.ceil(((a.deadline || 0) - Date.now()) / 1000))
@@ -1545,7 +1558,7 @@ function summary(a) {
       ['Marks',`${s.marks} / ${a.refs.length * 4}`],['Questions',fmt(a.refs.length)]]) +
     recordSection('Answer breakdown', details + (revealed ? `<p class="record-caption">Revealed without answering: ${fmt(revealed)}</p>` : '')) +
     button('Review answers', 'review', 'primary', 'book'),
-    `<a class="back" href="#${a.collection ? collectionReturn(a) : 'statistics/results'}">${icon('left')}${a.collection ? 'Back to collection' : 'Test results'}</a>`)
+    `<a class="back" href="#${a.collection ? 'banks/' + a.collection + '/statistics' : 'statistics/results'}">${icon('left')}${a.collection ? 'Collection statistics' : 'Test results'}</a>`)
 }
 function settings() {
   modal(

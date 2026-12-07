@@ -240,7 +240,8 @@ function showSessionMenu(attempt, mainMenu = false) {
     '<button data-act="palette" aria-pressed="' + !mainMenu + '">Questions</button></div></header>' +
     '<h2>' + esc(attempt.name) + '</h2><div class="drawer-progress">' + answered + ' / ' + attempt.refs.length + ' answered' +
     '<progress aria-label="Session progress" value="' + answered + '" max="' + attempt.refs.length + '"></progress></div>' +
-    (mainMenu ? '<nav class="drawer-list drawer-main" aria-label="Main menu">' + navigationLinks() + '</nav>'
+    (mainMenu ? '<nav class="drawer-list drawer-main" aria-label="Main menu">' +
+      (attempt.collection ? additionalBanks.readerLinks(attempt.collection) : navigationLinks()) + '</nav>'
       : questionRows(attempt, 'drawer-question-filter')) +
     '<footer class="drawer-clock">' + icon('stopwatch') +
     '<div><b id="session-elapsed"></b><small>Session</small></div>' +
