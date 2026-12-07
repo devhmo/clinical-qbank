@@ -489,7 +489,7 @@ const additionalBanks = (() => {
         sourceTopic: row.sourceTopic,
         classifiedTopic: classification.get(row.id),
         id: key + ':' + index, sourceId: row.id, path: questionPath({ t: key, n: index }),
-        text: row.stem, explanation: row.explanation ? '<p>' + esc(row.explanation).replace(/\n/g, '<br>') + '</p>' : '',
+        text: row.stem, explanation: row.explanation || '',
         options, groups: row.parts ? groups : null, _grade: { correct_labels: correct }, collectionQuestion: true,
       }
     }) }

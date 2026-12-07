@@ -14,8 +14,71 @@ const importedQuestionReview = {
   },
 }
 
+const explanationSegmenter = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('en', { granularity: 'sentence' }) : null
+const explanationAbbreviation = /(?:\b(?:e\.g|i\.e|vs|Dr|Mr|Mrs|Ms|Prof|Fig|No|approx|et al)\.|\bQ\d+\.|(?:\b[a-z]\.){2,})$/i
+
+function explanationSentences(line) {
+  const pieces = explanationSegmenter
+    ? Array.from(explanationSegmenter.segment(line), part => part.segment)
+    : line.split(/(?<=[.!?])(?=\s+[A-Z0-9])/)
+  const sentences = []
+  for (const piece of pieces) {
+    const previous = sentences.at(-1)
+    if (previous && explanationAbbreviation.test(previous.trimEnd()))
+      sentences[sentences.length - 1] = previous + piece
+    else sentences.push(piece)
+  }
+  return sentences.map(sentence => sentence.trim()).filter(Boolean)
+}
+
+function formatCollectionExplanation(text, matching) {
+  const blocks = []
+  let list = null
+
+  function addListItem(type, text, number) {
+    if (list?.type !== type) {
+      list = { type, items: [] }
+      blocks.push(list)
+    }
+    const value = number === undefined ? '' : ' value="' + number + '"'
+    list.items.push('<li' + value + '>' + esc(text) + '</li>')
+  }
+
+  for (const original of (text || '').split(/\r?\n/)) {
+    const line = original.trim()
+    const item = line.match(/^([-*•]|(\d{1,4})[.)])\s+(.+)$/)
+    if (item) {
+      addListItem(item[2] ? 'ol' : 'ul', item[3], item[2])
+      continue
+    }
+    list = null
+    if (!line || /^jump to review$/i.test(line)) continue
+    const sentences = explanationSentences(line)
+    const isCase = sentence => /\b(?:correct for|scenario\s+\d+|for\s+Q\d+)\b/i.test(sentence)
+    // Keep separate cases together while leaving connecting prose as paragraphs.
+    for (const [index, sentence] of sentences.entries()) {
+      const adjacent = [sentences[index - 1], sentences[index + 1]]
+      if (matching && isCase(sentence) && adjacent.some(value => value && isCase(value))) {
+        addListItem('ul', sentence)
+      } else {
+        list = null
+        blocks.push('<p>' + esc(sentence) + '</p>')
+      }
+    }
+  }
+
+  return blocks.map(block => typeof block === 'string'
+    ? block : '<' + block.type + '>' + block.items.join('') + '</' + block.type + '>').join('')
+}
+
 function questionGuidance(q) {
   if (guidanceCache.has(q)) return guidanceCache.get(q)
+  if (q.collectionQuestion) {
+    const guidance = { options: new Map(), tip: '', general: formatCollectionExplanation(q.explanation, Boolean(q.groups)), credits: '' }
+    guidanceCache.set(q, guidance)
+    return guidance
+  }
   const source = document.createElement('template')
   source.innerHTML = q.explanation || ''
   for (const signature of source.content.querySelectorAll('.exp-attribution')) {
