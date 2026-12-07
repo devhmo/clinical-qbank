@@ -83,30 +83,6 @@ const builderSettings = {
   duration: '',
   qid: '',
 }
-function selectControl(id, label, options, value) {
-  return (
-    '<label class="build-control">' +
-    esc(label) +
-    '<span class="select-wrap"><select id="' +
-    id +
-    '" aria-label="' + esc(label) + '">' +
-    options
-      .map(
-        ([v, l]) =>
-          '<option value="' +
-          esc(v) +
-          '" ' +
-          (value === v ? 'selected' : '') +
-          '>' +
-          esc(l) +
-          '</option>',
-      )
-      .join('') +
-    '</select>' +
-    icon('chevron') +
-    '</span></label>'
-  )
-}
 function specificQuestionIds() {
   return new Set(builderSettings.qid.toLowerCase().split(/[\s,;]+/).filter(Boolean))
 }
@@ -512,27 +488,14 @@ function browseTests(id, system = '') {
     (subject ? 'Search topics and categories...' : 'Search topics...') +
     '" aria-label="Filter topics" value="' +
     esc(filter) +
-    '"></label><div class="select-wrap"><select id="status" aria-label="Filter by status">' +
-    [
+    '"></label>' +
+    selectControl('status', 'Filter by status', [
       ['all', 'All topics'],
       ['saved', 'Bookmarked'],
       ['active', 'In progress'],
       ['done', 'Completed'],
-    ]
-      .map(
-        ([v, l]) =>
-          '<option value="' +
-          v +
-          '" ' +
-          (testStatus === v ? 'selected' : '') +
-          '>' +
-          l +
-          '</option>',
-      )
-      .join('') +
-    '</select>' +
-    icon('chevron') +
-    '</div></div><div id="catalog"></div>'
+    ], testStatus, false) +
+    '</div><div id="catalog"></div>'
   renderCatalog()
 }
 function renderCatalog() {
@@ -1761,6 +1724,7 @@ async function openSingle(t, n) {
   }
 }
 function render() {
+  closeDropdown()
   const version = ++routeVersion
   closeMenu()
   const [tab, id, source, system] = route().split('/')

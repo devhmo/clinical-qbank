@@ -264,10 +264,6 @@ dialog.session-drawer {
 .session-drawer .build-control {
   padding: 8px 16px;
 }
-.session-drawer .build-control select {
-  width: 100%;
-  min-width: 0;
-}
 .drawer-question[hidden] {
   display: none;
 }
