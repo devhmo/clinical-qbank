@@ -2,6 +2,7 @@
 
 const libraryFolders = new Map()
 const expandedLibraryFolders = new Set()
+let librarySelecting = false
 let libraryRoot, libraryNames, librarySearch = '', libraryCurrentPath
 
 function indexLibrary(data) {
@@ -55,18 +56,48 @@ function libraryTree(folder, current) {
       : '') + '</li>'
 }
 
+function topicSelectionControl(kind, id, title, text = '') {
+  return `<label class="topic-selection-control">
+    <input type="checkbox" data-select-${kind}="${esc(id)}" aria-label="Include ${kind} ${esc(title)} in practice">${esc(text)}
+  </label>`
+}
+function selectionIds(input, eligible) {
+  const path = input.dataset.selectFolder
+  if (path === undefined) return [input.dataset.selectTopic]
+  const ids = libraryFolders.get(path).topicIds
+  return eligible ? ids.filter(id => eligible.has(id)) : ids
+}
+function syncTopicSelection(root, eligible) {
+  root.querySelectorAll('[data-select-folder], [data-select-topic]').forEach(input => {
+    const ids = selectionIds(input, eligible)
+    const included = ids.filter(id => selectedTopics.has(id)).length
+    input.checked = ids.length > 0 && included === ids.length
+    input.indeterminate = included > 0 && !input.checked
+  })
+}
+function updateLibrarySelection() {
+  syncTopicSelection(content)
+  const count = selectedTopics.size
+  $('library-selection-count').textContent = count === 1 ? '1 topic selected' : `${fmt(count)} topics selected`
+  $('library-selection-bar').hidden = !librarySelecting && !count
+  content.querySelector('[data-act="practice-selection"]').disabled = !count
+  content.querySelector('[data-act="clear-library-selection"]').disabled = !count
+}
+
 function libraryEntries(folders, ids, current) {
   const suffix = current.path ? '/' + current.path : ''
   return '<ul class="library-entries">' +
     folders.map((folder) =>
-      '<li><a class="library-entry" href="' + libraryURL(folder) + '">' +
+      '<li>' + (librarySelecting ? topicSelectionControl('folder', folder.path, folder.title) : '') +
+      '<a class="library-entry" href="' + libraryURL(folder) + '">' +
       '<span class="library-entry-type">' + icon('layers') + '</span><strong>' +
       esc(folder.title) + '</strong><small>' + fmt(folder.topicIds.length) +
       (folder.topicIds.length === 1 ? ' topic' : ' topics') + '</small></a></li>',
     ).join('') +
     ids.map((id) => {
       const count = byID.get(id).refs.length
-      return '<li><a class="library-entry" href="#test/' + esc(id) + '/library' + suffix +
+      return '<li>' + (librarySelecting ? topicSelectionControl('topic', id, libraryName(id)) : '') +
+        '<a class="library-entry" href="#test/' + esc(id) + '/library' + suffix +
         '"><span class="library-entry-type">' + icon('file') + '</span><strong>' +
         esc(libraryName(id)) + '</strong><small>' + fmt(count) +
         (count === 1 ? ' question' : ' questions') + '</small></a></li>'
@@ -78,17 +109,18 @@ function renderLibraryEntries(folder) {
   const results = $('library-results')
   if (!term) {
     results.innerHTML = libraryEntries(folder.children, folder.topics, folder)
-    return
+  } else {
+    const tokens = term.split(/\s+/)
+    const matches = title => tokens.every(token => title.toLowerCase().includes(token))
+    const folders = [...libraryFolders.values()].filter(entry =>
+      (!folder.path || entry.path.startsWith(folder.path + '/')) && matches(entry.title),
+    )
+    const ids = folder.topicIds.filter(id => matches(libraryName(id)) || matches(byID.get(id).title))
+    results.innerHTML = folders.length || ids.length
+      ? libraryEntries(folders, ids, folder)
+      : empty('No matching topics or folders', 'Try a different search.', 'search')
   }
-  const tokens = term.split(/\s+/)
-  const matches = (title) => tokens.every((token) => title.toLowerCase().includes(token))
-  const folders = [...libraryFolders.values()].filter((entry) =>
-    (!folder.path || entry.path.startsWith(folder.path + '/')) && matches(entry.title),
-  )
-  const ids = folder.topicIds.filter((id) => matches(libraryName(id)) || matches(byID.get(id).title))
-  results.innerHTML = folders.length || ids.length
-    ? libraryEntries(folders, ids, folder)
-    : empty('No matching topics or folders', 'Try a different search.', 'search')
+  updateLibrarySelection()
 }
 
 function renderLibrary(path) {
@@ -120,8 +152,20 @@ function renderLibrary(path) {
     fmt(folder.topicIds.length) + ' topics · ' +
     fmt(distinctQuestionCount(folder.topicIds.map((id) => byID.get(id)))) +
     ' unique questions</p></div>' +
-    (folder.path ? button('Practice this folder', 'practice-library', 'primary') : '') +
-    '</div><div id="library-results" aria-live="polite"></div></section></div></div>'
+    '<div class="library-practice-actions">' +
+    '<button type="button" class="btn" data-act="select-library" aria-pressed="' + librarySelecting + '">Select for practice</button>' +
+    (folder.path && !librarySelecting ? button('Practice this folder', 'practice-library') : '') +
+    '</div></div><div class="library-selection-bar" id="library-selection-bar" hidden>' +
+    '<span id="library-selection-count" role="status"></span>' +
+    button('Clear selection', 'clear-library-selection', 'plain') +
+    button('Set up practice', 'practice-selection', 'primary') + '</div>' +
+    (folder.path && librarySelecting
+      ? '<div class="library-select-current">' + topicSelectionControl('folder', folder.path, folder.title, 'Select entire folder') + '</div>'
+      : '') +
+    '<div id="library-results" aria-live="polite"></div></section></div></div>'
+  $('library-results').addEventListener('click', blurLibrarySearch)
+  content.querySelector('.library-breadcrumbs').addEventListener('click', blurLibrarySearch)
+  $('library-tree').addEventListener('click', blurLibrarySearch)
   $('library-search').addEventListener('input', (event) => {
     librarySearch = event.target.value
     renderLibraryEntries(folder)
@@ -148,19 +192,33 @@ function renderLibrary(path) {
   renderLibraryEntries(folder)
 }
 
+function blurLibrarySearch(event) {
+  if (event.target.closest('a')) $('library-search').blur()
+}
+
+function toggleLibrarySelection() {
+  librarySelecting = !librarySelecting
+  renderLibrary(libraryCurrentPath)
+  content.querySelector('[data-act="select-library"]').focus({ preventScroll: true })
+}
+
 function practiceLibraryFolder() {
-  const folder = libraryFolders.get(route().slice('library/'.length))
+  const folder = libraryFolders.get(libraryCurrentPath)
   if (!folder) return
-  selectedTopics.clear()
   for (const id of folder.topicIds) selectedTopics.add(id)
-  builderSettings.subject = ''
-  builderSettings.system = ''
-  builderSettings.category = ''
-  builderSettings.libraryPath = folder.path
-  builderSettings.scope = 'selected'
   builderSettings.collection = 'all'
   builderSettings.history = 'all'
   builderSettings.qid = ''
   builderSettings.name = ''
+  practiceLibrarySelection()
+}
+
+function practiceLibrarySelection() {
+  if (!selectedTopics.size) return
+  builderSettings.subject = ''
+  builderSettings.system = ''
+  builderSettings.category = ''
+  builderSettings.libraryPath = libraryCurrentPath
+  builderSettings.scope = 'selected'
   go('custom')
 }

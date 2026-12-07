@@ -699,19 +699,26 @@ function matchingTopics() {
 }
 const pickBatch = 150
 let pickLimit = pickBatch
+function pickerFolderRow(folder, eligible) {
+  if (!folder.topicIds.some(id => eligible.has(id))) return ''
+  return `<div class="pick-folder-row">
+    ${topicSelectionControl('folder', folder.path, folder.title)}
+    <button type="button" class="pick-folder" data-pick-folder="${esc(folder.path)}">${esc(folder.title)}</button>
+  </div>`
+}
 function picker(reset = true) {
   const folder = libraryFolders.get(builderSettings.libraryPath) || libraryRoot
   const matches = matchingTopics()
   const eligible = new Set(matches.map((topic) => topic.id))
   const searching = Boolean($('pick-search').value.trim())
-  const folders = searching ? [] : folder.children.filter((child) => child.topicIds.some((id) => eligible.has(id)))
+  const folders = searching ? [] : folder.children
   const hits = searching ? matches : folder.topics.filter((id) => eligible.has(id)).map((id) => byID.get(id))
   const folderButton = (entry, className) => '<button type="button" class="' + className +
     '" data-pick-folder="' + esc(entry.path) + '">' + esc(entry.title) + '</button>'
   $('pick-location').innerHTML = libraryTrail(folder).map((entry) => entry === folder
-    ? '<strong aria-current="location">' + esc(entry.title) + '</strong>'
+    ? '<strong tabindex="-1" aria-current="location">' + esc(entry.title) + '</strong>'
     : folderButton(entry, 'plain')).join('<span aria-hidden="true">/</span>')
-  const folderRows = folders.map((entry) => folderButton(entry, 'pick-folder')).join('')
+  const folderRows = folders.map(entry => pickerFolderRow(entry, eligible)).join('')
   content.querySelector('[data-act=select-all]').disabled = !matches.length
 
   if (reset) {
@@ -748,6 +755,7 @@ function pickSummary() {
   const count = matchingRefs().length
   const choosing = builderSettings.scope === 'selected'
   if (choosing) {
+    syncTopicSelection($('picks'), new Set(matchingTopics().map(topic => topic.id)))
     $('picked').innerHTML = selectedTopics.size > 8
       ? '<span class="chip">' + fmt(selectedTopics.size) + ' topics selected</span>'
       : Array.from(selectedTopics, id =>
@@ -1819,6 +1827,13 @@ function action(type) {
     case 'clear-topics':
       selectedTopics.clear()
       return picker(false)
+    case 'select-library':
+      return toggleLibrarySelection()
+    case 'clear-library-selection':
+      selectedTopics.clear()
+      return updateLibrarySelection()
+    case 'practice-selection':
+      return practiceLibrarySelection()
     case 'practice-library':
       return practiceLibraryFolder()
     case 'settings':
@@ -2122,9 +2137,10 @@ document.addEventListener('click', (e) => {
   }
   if (d.pickFolder !== undefined) {
     builderSettings.libraryPath = d.pickFolder
+    $('pick-search').blur()
     $('pick-search').value = ''
     picker()
-    $('pick-search').focus({ preventScroll: true })
+    $('pick-location').querySelector('[aria-current]').focus({ preventScroll: true })
     return
   }
   if (d.unpick) {
@@ -2209,6 +2225,20 @@ document.addEventListener('change', (e) => {
     testStatus = e.target.value
     page = 1
     renderCatalog()
+  }
+  if (e.target.matches('[data-select-folder], [data-select-topic]')) {
+    const inBuilder = Boolean($('builder'))
+    const eligible = inBuilder ? new Set(matchingTopics().map(topic => topic.id)) : null
+    for (const id of selectionIds(e.target, eligible)) {
+      if (e.target.checked) selectedTopics.add(id)
+      else selectedTopics.delete(id)
+    }
+    if (inBuilder) {
+      $('picks').querySelectorAll('[data-pick]').forEach(input => {
+        input.checked = selectedTopics.has(input.dataset.pick)
+      })
+      pickSummary()
+    } else updateLibrarySelection()
   }
   if (e.target.dataset.pick) {
     const t = e.target.dataset.pick

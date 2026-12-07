@@ -1699,7 +1699,9 @@ dialog::backdrop,
 .topic-filters[open] summary { margin-bottom: 10px; }
 #pick-location { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; color: var(--muted); font-size: .86rem; }
 #pick-location button { color: var(--accent); padding: 4px 0; }
-.pick-folder { width: 100%; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.pick-folder-row { display: flex; border-bottom: 1px solid var(--line); }
+.pick-folder { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px 8px 0; font-size: .9rem; }
+.pick-folder-row .topic-selection-control { border: 0; padding: 0; }
 .pick-folder::after { content: ''; margin-inline-start: auto; width: 6px; height: 6px; border: solid var(--muted); border-width: 1px 1px 0 0; transform: rotate(45deg); }
 
 .pick-folder { display: flex; align-items: center; gap: 10px; text-align: start; color: var(--text); }
