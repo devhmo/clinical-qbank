@@ -901,7 +901,8 @@ a.back {
 .field .searchbox { display: flex; }
 .pick-more { margin: 6px 10px; }
 .picklist {
-  height: 205px;
+  max-height: 360px;
+  max-height: clamp(300px, 52dvh, 480px);
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: 7px;
