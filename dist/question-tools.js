@@ -81,7 +81,8 @@ function reviewOption(option, answer, labels, guidance, expanded, summaryOnly = 
         (quizView.hideStats ? ' hidden' : '') + '>' + rate + '%</span>'
       : '')
   const classes = 'answer-review' + (correct ? ' is-correct' : labels.length ? (selected ? ' is-incorrect' : ' distractor') : '') + (selected ? ' selected' : '')
-  if (summaryOnly) return '<div class="' + classes + '"><div class="answer-summary">' + header +
+  if (summaryOnly) return '<div class="' + classes + '"><div class="answer-summary" tabindex="-1" data-graded-option="' +
+    esc(label) + '">' + header +
     '<span class="answer-result" aria-hidden="true">' + (correct ? '✓' : selected ? '×' : '') +
     '</span></div></div>'
   const topic = correct && byID.get(guidance.topic)

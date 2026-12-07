@@ -155,12 +155,24 @@ function choiceState(attempt, question, index = attempt.at) {
     expanded: new Set(previous.expanded),
     shown: previous.shown,
   }
-  const selected = attempt.answers[index]?.label
-  const revealed = new Set(selected ? [selected] : [])
+  const answer = attempt.answers[index]
+  const correct = correctLabels(question)
+  const selected = (answer?.label || '').split(',').filter(Boolean)
+  const visible = question.groups && !answer?.right
+    ? selected.filter(label => !correct.includes(label)) : selected
+  const revealed = new Set(visible)
   const expanded = new Set(revealed)
-  if (correctLabels(question).includes(selected))
+  if (question.groups ? answer?.right : correct.includes(answer?.label))
     for (const option of question.options) revealed.add(String(option.label))
   return { revealed, expanded, shown: false }
+}
+
+function studyAnswerVisible(question, state, labels) {
+  if (!state) return false
+  if (state.shown) return true
+  const revealed = label => state.revealed.has(label)
+  if (!labels.length) return question.options.every(option => revealed(String(option.label)))
+  return question.groups ? labels.every(revealed) : labels.some(revealed)
 }
 
 function saveChoiceState(attempt, state) {

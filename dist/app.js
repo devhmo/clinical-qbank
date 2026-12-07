@@ -1100,12 +1100,10 @@ function correctLabels(q) {
 function explanation(q, guidance) {
   const audio = safeURL(typeof q.audio === 'string' ? q.audio : q.audio?.url),
     video = safeURL(typeof q.video === 'string' ? q.video : q.video?.url)
+  const body = guidance.general || (!q.collectionQuestion && !guidance.options.size
+    ? '<p>' + esc(q.correct_answer || 'Explanation unavailable.') + '</p>' : '')
   return (
-    '<div class="rich">' +
-    (guidance.general || (!q.collectionQuestion && !guidance.options.size
-      ? '<p>' + esc(q.correct_answer || 'Explanation unavailable.') + '</p>'
-      : '')) +
-    '</div>' +
+    (body ? '<div class="rich">' + body + '</div>' : '') +
     media(q.explanation_images, 'Explanation image') +
     (audio
       ? '<audio controls preload="none" src="' + esc(audio) + '"></audio>'
@@ -1293,9 +1291,7 @@ function question(a, review = false) {
   const studyTools = review || a.mode === 'study'
   const state = !review && studyTools ? choiceState(a, q) : null
   const collection = q.collectionQuestion
-  const revealed = state && (collection ? !!ans : labels.some(label => state.revealed.has(label)) ||
-    (!labels.length && q.options.every(o => state.revealed.has(String(o.label)))))
-  const show = review || state?.shown || revealed
+  const show = review || studyAnswerVisible(q, state, labels)
   const guidance = studyTools ? questionGuidance(q) : null
   const keyAvailable = studyTools && /class=["'][^"']*Highlight/i.test(q.raw_text || '')
   const hasTimer = a.deadline && !a.finished
@@ -1319,7 +1315,7 @@ function question(a, review = false) {
     '<button class="plain" data-act="' + action + '"' +
     (pressed === undefined ? '' : ' aria-pressed="' + pressed + '"') +
     '>' + (symbol ? icon(symbol) : '') + esc(label) + '</button>'
-  const ankiReady = labels.length && (review || (studyTools && (ans || state?.shown)))
+  const ankiReady = labels.length && (collection ? show : review || (studyTools && (ans || state?.shown)))
   const marked = currentQKey(qRef(a).t, qRef(a).n)
   const menuItem = (label, name, symbol, { disabled, pressed, toolbarFallback } = {}) =>
     '<button type="button" data-act="' + name + '"' +
@@ -1337,11 +1333,13 @@ function question(a, review = false) {
     menuItem('Copy question ID', 'copy-qid', 'link') +
     (!a.finished ? menuItem('Finish session', 'finish', 'checkcircle') : '') + '</div></div>'
   const selected = ans?.label.split(',') || []
-  const draft = a.drafts?.[a.at] || []
+  const draft = a.drafts?.[a.at] || selected
   const renderOption = o => {
     const label = String(o.label)
     if (collection && show) return reviewOption(o, ans, labels, guidance, false, true)
-    const chosen = q.groups && draft[o.group] ? draft[o.group] === label : selected.includes(label)
+    if (collection && state?.revealed.has(label))
+      return reviewOption(o, { label }, labels, guidance, false, true)
+    const chosen = q.groups ? draft[o.group] === label : selected.includes(label)
     if (review) return reviewOption(o, ans, labels, guidance, quizView.reviewExpanded.has(label))
     if (state?.revealed.has(label))
       return optionRow(a, label, reviewOption(o, ans, labels, guidance, state.expanded.has(label)))
@@ -1358,11 +1356,17 @@ function question(a, review = false) {
   const topicLink = q.classifiedTopic
     ? '<div class="classification"><a class="chip" href="#banks/' + a.collection + '/topics/' +
       q.classifiedTopic.id + '">' + esc(q.classifiedTopic.title) + '</a></div>' : ''
-  const extra = show ? explanation(q, guidance) + relatedTopicLinks(questionId(qRef(a))) + topicLink : ''
-  const submitParts = q.groups && !review && !show
+  const rationale = show ? explanation(q, guidance) : ''
+  const extra = collection
+    ? (rationale ? '<section class="collection-explanation" aria-labelledby="collection-explanation-title" tabindex="-1">' +
+        '<h2 id="collection-explanation-title">Explanation</h2>' + rationale + '</section>' : '') +
+      (show ? topicLink : '')
+    : rationale + (show ? relatedTopicLinks(questionId(qRef(a))) : '')
+  const canSubmitParts = q.groups?.every((_, index) =>
+    draft[index] && !state?.revealed.has(draft[index]) && !a.eliminated?.[a.at]?.includes(draft[index]))
+  const submitParts = q.groups && !show
     ? '<div class="matching-submit"><button class="btn primary" data-act="submit-parts"' +
-      (q.groups.every((_, index) => draft[index] && !a.eliminated?.[a.at]?.includes(draft[index])) ? '' : ' disabled') +
-      '>Submit answer</button></div>' : ''
+      (canSubmitParts ? '' : ' disabled') + '>Submit answer</button></div>' : ''
   const last = a.at === a.refs.length - 1
   content.innerHTML =
     '<header class="session-header"><div class="session-brandbar">' +
@@ -1456,23 +1460,18 @@ function choose(label) {
   const q = qData(a)
   const option = q?.options.find(option => String(option.label) === label)
   if (!option) return
-  if (q.collectionQuestion) {
-    if ((a.mode === 'study' && (a.answers[a.at] || a.studyReview?.[a.at]?.shown)) ||
-      a.eliminated?.[a.at]?.includes(label)) return
-    if (q.groups) {
-      a.drafts ??= {}
-      const choices = a.drafts[a.at] ||= a.answers[a.at]?.label.split(',') || []
-      choices[option.group] = label
-    } else {
-      a.answers[a.at] = { label, at: Date.now(), right: correctLabels(q).includes(label) }
-    }
+  const labels = correctLabels(q)
+  const state = a.mode === 'study' ? choiceState(a, q) : null
+  if (q.groups) {
+    if (studyAnswerVisible(q, state, labels) || state?.revealed.has(label) || a.eliminated?.[a.at]?.includes(label)) return
+    a.drafts ??= {}
+    const choices = a.drafts[a.at] ||= a.answers[a.at]?.label.split(',') || []
+    choices[option.group] = label
     save()
     question(a)
     content.querySelector('[data-option="' + CSS.escape(label) + '"]')?.focus({ preventScroll: true })
     return
   }
-  const labels = correctLabels(q)
-  const state = a.mode === 'study' ? choiceState(a, q) : null
   if (state?.revealed.has(label)) {
     const detail = content.querySelector('details[data-rationale="' + CSS.escape(label) + '"]')
     if (detail) {
@@ -1493,8 +1492,10 @@ function choose(label) {
     a.answers[a.at] = { label, at: Date.now(), right: labels.length ? labels.includes(label) : null }
   save()
   question(a)
-  const selector = state ? 'details[data-rationale="' + CSS.escape(label) + '"] summary'
-    : 'button[data-option="' + CSS.escape(label) + '"]'
+  const key = CSS.escape(label)
+  const selector = !state ? 'button[data-option="' + key + '"]'
+    : q.collectionQuestion ? '[data-graded-option="' + key + '"]'
+    : 'details[data-rationale="' + key + '"] summary'
   const choice = content.querySelector(selector)
   choice?.classList.add('answer-picked')
   choice?.closest('details')?.classList.add('reveal-rationale')
@@ -1979,11 +1980,13 @@ function action(type) {
     case 'edit-note':
       if (a && qData(a)) showNoteEditor(qData(a))
       return
-    case 'anki':
-      if (a && qData(a) && (a.finished || (a.mode === 'study' &&
-        (a.answers[a.at] || a.studyReview?.[a.at]?.shown))))
-        exportAnki(qData(a))
+    case 'anki': {
+      const q = a && qData(a)
+      if (q && (a.finished || (a.mode === 'study' && (q.collectionQuestion
+        ? studyAnswerVisible(q, choiceState(a, q), correctLabels(q))
+        : a.answers[a.at] || a.studyReview?.[a.at]?.shown)))) exportAnki(q)
       return
+    }
     case 'question-menu':
       return toggleQuestionActions($('question-actions')?.hidden)
     case 'copy-qid':
@@ -2006,15 +2009,32 @@ function action(type) {
       return
     }
     case 'submit-parts': {
-      if (!a || a.finished || a.pausedAt) return
+      if (!a || a.finished || a.pausedAt || !route().startsWith('session/')) return
+      expire()
+      if (a.finished) return
       const q = qData(a)
-      const draft = a.drafts?.[a.at] || []
-      if (!q?.groups?.every((group, index) => group.options.some(o => o.label === draft[index]) &&
-        !a.eliminated?.[a.at]?.includes(draft[index]))) return
+      if (!q?.groups) return
+      const draft = a.drafts?.[a.at] || a.answers[a.at]?.label.split(',') || []
       const correct = correctLabels(q)
-      a.answers[a.at] = { label: draft.join(','), at: Date.now(), right: correct.every((label, index) => draft[index] === label) }
+      const state = a.mode === 'study' ? choiceState(a, q) : null
+      if (studyAnswerVisible(q, state, correct) || !q.groups.every((group, index) =>
+        group.options.some(o => o.label === draft[index]) && !state?.revealed.has(draft[index]) &&
+        !a.eliminated?.[a.at]?.includes(draft[index]))) return
+      const wrong = draft.filter(label => !correct.includes(label))
+      const right = !wrong.length
+      if (state) {
+        const visible = right ? q.options.map(option => String(option.label)) : wrong
+        for (const label of visible) state.revealed.add(label)
+        saveChoiceState(a, state)
+      }
+      if (!state || !a.answers[a.at])
+        a.answers[a.at] = { label: draft.join(','), at: Date.now(), right }
       save()
       question(a)
+      if (state) {
+        const feedback = wrong.length ? '[data-graded-option="' + CSS.escape(wrong[0]) + '"]' : '.collection-explanation, [data-graded-option]'
+        content.querySelector(feedback)?.focus({ preventScroll: true })
+      }
       return
     }
     case 'show-answer':
@@ -2025,7 +2045,7 @@ function action(type) {
         for (const detail of content.querySelectorAll('details[data-rationale][open]')) {
           if (!alreadyOpen.has(detail.dataset.rationale)) detail.classList.add('reveal-rationale')
         }
-        $('toggle-explanations')?.focus({ preventScroll: true })
+        content.querySelector('.collection-explanation, #toggle-explanations')?.focus({ preventScroll: true })
         if (!a.answers[a.at]) notice('Answer revealed without recording an answer')
       }
       return
