@@ -530,3 +530,16 @@ dialog.session-drawer {
   #lab-pane:not([hidden]) { --enter-offset: 12px; animation: side-panel-appear 170ms ease-out; }
   dialog.session-drawer[open] { --enter-offset: -12px; animation: side-panel-appear 170ms ease-out; }
 }
+
+.question-sheet .matching-prompt {
+  margin: 0;
+  padding: .85rem var(--reader-pad) .55rem;
+  border-bottom: 1px solid var(--reader-rule);
+  font-weight: 650;
+  font-size: calc(.96rem * var(--reader-font-scale, 1));
+  white-space: pre-wrap;
+}
+.question-sheet .matching-submit { padding: .75rem var(--reader-pad); }
+.question-sheet .answer-review > div.answer-summary { cursor: default; }
+.collection-search-result { display: block; padding: .65rem; text-decoration: none; }
+.collection-search-result:hover { background: var(--soft); }

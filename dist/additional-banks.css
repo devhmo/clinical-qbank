@@ -6,21 +6,14 @@
 .bank-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .bank-form legend { margin-bottom: .5rem; font-weight: 600; }
 .bank-form fieldset label { display: flex; gap: .65rem; align-items: baseline; padding: .5rem 0; cursor: pointer; }
-.bank-form .bank-question legend, .bank-feedback p { white-space: pre-wrap; }
-.bank-question label { border-bottom: 1px solid var(--line); }
-.bank-feedback { padding: .85rem 1rem; background: var(--soft); border-inline-start: 2px solid var(--accent); }
-.bank-feedback p { margin: .45rem 0 0; }
 .bank-actions, .bank-create { display: flex; flex-wrap: wrap; gap: .5rem; padding-block: 1rem; }
 .bank-form .btn { justify-self: start; }
 .extra-bank details > summary { cursor: pointer; }
 .extra-bank pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .75rem; background: var(--soft); }
-.bank-review { padding-block: .85rem; border-bottom: 1px solid var(--line); }
 .bank-error:empty { display: none; }
 .bank-topics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem 1.75rem; }
 .bank-topics h3 { margin: .85rem 0 .35rem; font-size: 1rem; }
 .bank-topics a { display: flex; align-items: center; justify-content: space-between; gap: .65rem; min-height: 44px; padding: .45rem .15rem; border-bottom: 1px solid var(--line); color: var(--text); text-decoration: none; }
 .bank-topics a:hover { background: var(--soft); }
 .bank-topics small { flex-shrink: 0; color: var(--muted); }
-.bank-feedback-part + .bank-feedback-part { margin-top: .85rem; }
-.bank-prompt { white-space: pre-wrap; font-weight: 650; }
 @media (max-width: 620px) { .bank-topics { grid-template-columns: 1fr; } }

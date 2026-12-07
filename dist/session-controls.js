@@ -142,7 +142,7 @@ function setStudyPaused(attempt, paused, now = Date.now()) {
 function pauseDialog() {
   modal('Session paused',
     '<p>Your study timer is paused and your answers are saved.</p><div class="modal-actions">' +
-    button('Exit session', 'dashboard') + button('Resume', 'resume-study', 'primary') + '</div>')
+    button('Exit session', 'exit-reader') + button('Resume', 'resume-study', 'primary') + '</div>')
   $('modal').querySelector('.modal-head button').hidden = true
   dialog.classList.add('study-pause')
   $('modal').querySelector('[data-act="resume-study"]').focus()
@@ -267,7 +267,7 @@ function updateReaderClocks(attempt) {
 }
 
 function shareQuestion(question) {
-  const url = new URL('#question/' + encodeURIComponent(question.id), window.location.href).href
+  const url = new URL('#' + (question.path || 'question/' + encodeURIComponent(question.id)), window.location.href).href
   modal('Share question', '<label class="build-control" for="share-url">Question link' +
     '<input id="share-url" readonly value="' + esc(url) + '"></label><div class="modal-actions">' +
     button('Copy link', 'copy-question-link', 'primary') + '</div>')

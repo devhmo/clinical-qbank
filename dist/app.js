@@ -19,6 +19,8 @@ const blank = () => ({
   saved: [],
   questions: [],
   attempts: [],
+  collectionAttempts: [],
+  collectionBookmarks: [],
   notes: [],
   feedback: [],
   theme: 'light',
@@ -887,10 +889,15 @@ async function cachedTest(id, payload) {
 }
 const revision = 'bundled-2207a2ae:'
 async function loadTest(id) {
-  if (!byID.has(id)) throw Error('Unknown test.')
+  if (!additionalBanks.owns(id) && !byID.has(id)) throw Error('Unknown test.')
   if (cache.has(id)) return cache.get(id)
   if (pending.has(id)) return pending.get(id)
   const task = (async () => {
+    if (additionalBanks.owns(id)) {
+      const data = await additionalBanks.loadQuestions(id)
+      cache.set(id, data)
+      return data
+    }
     let data = await cachedTest(revision + id)
     if (!data) {
       const response = await fetch('tests/' + encodeURIComponent(id) + '.json.gz', {
@@ -1084,7 +1091,7 @@ function explanation(q, guidance) {
     video = safeURL(typeof q.video === 'string' ? q.video : q.video?.url)
   return (
     '<div class="rich">' +
-    (guidance.general || (!guidance.options.size
+    (guidance.general || (!q.collectionQuestion && !guidance.options.size
       ? '<p>' + esc(q.correct_answer || 'Explanation unavailable.') + '</p>'
       : '')) +
     '</div>' +
@@ -1224,18 +1231,34 @@ function sourceError(err) {
       '</div>',
   )
 }
-const currentA = () => db.attempts.find((a) => a.id === route().split('/')[1])
+function currentA() {
+  const [view,id] = route().split('/')
+  if (!['session','review','result'].includes(view)) return
+  return db.attempts.find(a => a.id === id) || db.collectionAttempts.find(a => a.id === id)
+}
+function collectionReturn(attempt) {
+  const path = 'banks/' + attempt.collection
+  return attempt.topic ? path + '/topics/' + attempt.topic : path
+}
 const qRef = (a) => a.refs[a.at]
 const qData = (a) => {
   const r = qRef(a)
   return cache.get(r.t)?.questions[r.n]
 }
 function currentQKey(t, n) {
+  if (additionalBanks.owns(t)) return db.collectionBookmarks.some(ref => ref.t === t && ref.n === n)
   const id = questionId({ t, n })
   return db.questions.some((r) => questionId(r) === id)
 }
 function toggleQ(t, n) {
   const on = currentQKey(t, n)
+  if (additionalBanks.owns(t)) {
+    const collectionBookmarks = on ? db.collectionBookmarks.filter(ref => ref.t !== t || ref.n !== n)
+      : [...db.collectionBookmarks, { t, n, title: questionExcerpt(cache.get(t).questions[n]) }]
+    if (!save({ ...db, collectionBookmarks })) return on
+    db.collectionBookmarks = collectionBookmarks
+    return !on
+  }
   if (on) db.questions = db.questions.filter((r) => questionId(r) !== questionId({ t, n }))
   else db.questions.push({ t, n, q: byID.get(t).ids[n] })
   save()
@@ -1256,8 +1279,10 @@ function question(a, review = false) {
     flag = a.flags.includes(a.at)
   const studyTools = review || a.mode === 'study'
   const state = !review && studyTools ? choiceState(a, q) : null
-  const show = review || !!state && (state.shown || labels.some(label => state.revealed.has(label)) ||
+  const collection = q.collectionQuestion
+  const revealed = state && (collection ? !!ans : labels.some(label => state.revealed.has(label)) ||
     (!labels.length && q.options.every(o => state.revealed.has(String(o.label)))))
+  const show = review || state?.shown || revealed
   const guidance = studyTools ? questionGuidance(q) : null
   const keyAvailable = studyTools && /class=["'][^"']*Highlight/i.test(q.raw_text || '')
   const hasTimer = a.deadline && !a.finished
@@ -1298,25 +1323,37 @@ function question(a, review = false) {
     '<hr>' + '<button type="button" data-feedback="">' + icon('feedback') + 'Give feedback</button>' +
     menuItem('Copy question ID', 'copy-qid', 'link') +
     (!a.finished ? menuItem('Finish session', 'finish', 'checkcircle') : '') + '</div></div>'
-  const options = (q.options || []).map((o) => {
+  const selected = ans?.label.split(',') || []
+  const draft = a.drafts?.[a.at] || []
+  const renderOption = o => {
     const label = String(o.label)
-    const chosen = ans?.label === label
+    if (collection && show) return reviewOption(o, ans, labels, guidance, false, true)
+    const chosen = q.groups && draft[o.group] ? draft[o.group] === label : selected.includes(label)
     if (review) return reviewOption(o, ans, labels, guidance, quizView.reviewExpanded.has(label))
     if (state?.revealed.has(label))
       return optionRow(a, label, reviewOption(o, ans, labels, guidance, state.expanded.has(label)))
     const disabled = a.eliminated?.[a.at]?.includes(label)
     const html = '<button class="option' + (chosen ? ' chosen' : '') + '" data-option="' +
-      esc(label) + '"' + (disabled ? ' disabled' : '') + ' aria-pressed="' + chosen + '"><strong>' + esc(label) +
+      esc(label) + '"' + (disabled ? ' disabled' : '') + ' aria-pressed="' + chosen + '"><strong>' + esc(o.letter || label) +
       '</strong><span>' + esc(clean(o.text)) + '</span></button>'
     return optionRow(a, label, html)
-  }).join('')
+  }
+  const options = q.groups
+    ? q.groups.map((group, index) => '<section class="matching-group" aria-label="Part ' + (index + 1) +
+        '"><p class="matching-prompt">' + esc(group.prompt) + '</p>' + group.options.map(renderOption).join('') + '</section>').join('')
+    : q.options.map(renderOption).join('')
   const extra = show ? explanation(q, guidance) + relatedTopicLinks(questionId(qRef(a))) : ''
+  const submitParts = q.groups && !review && !show
+    ? '<div class="matching-submit"><button class="btn primary" data-act="submit-parts"' +
+      (q.groups.every((_, index) => draft[index] && !a.eliminated?.[a.at]?.includes(draft[index])) ? '' : ' disabled') +
+      '>Submit answer</button></div>' : ''
   const last = a.at === a.refs.length - 1
   content.innerHTML =
     '<header class="session-header"><div class="session-brandbar">' +
     '<button id="question-menu-button" data-act="palette" aria-haspopup="dialog" aria-label="Open session navigation">' +
     icon('menu') + '</button><div class="reader-identity"><img src="assets/mark.svg?v=casequire" alt="" width="30" height="30"><div><b>Casequire</b><span>' + (review ? 'Answer review' : a.mode === 'exam' ? 'Exam mode' : 'Study mode') +
-    '</span></div></div></div><button class="session-search" data-act="search">' + icon('search') + 'Search question bank</button></header>' +
+    '</span></div></div></div><button class="session-search" data-act="search">' + icon('search') +
+    (collection ? 'Search collection' : 'Search question bank') + '</button></header>' +
     '<article class="question-sheet"><header class="sheet-meta"><h1>' + esc(a.name) + '</h1><span>' +
     (a.at + 1) + ' / ' + a.refs.length + '</span>' +
     (hasTimer ? '<span id="countdown"' + (quizView.hideTimer ? ' hidden' : '') + '>' + esc(timerText(a)) + ' remaining</span>' +
@@ -1336,19 +1373,19 @@ function question(a, review = false) {
     (guidance?.tip ? '<section class="attending-tip" id="attending-tip" aria-label="Attending tip"' +
       (tipOpen ? '' : ' hidden') + '>' + icon('steth') + '<div class="rich">' +
       guidance.tip + '</div><div class="feedback-row"><button class="plain" data-feedback="tip">' + icon('feedback') + 'Give feedback</button></div></section>' : '') +
-    '<div class="options">' + options + '</div>' +
+    '<div class="options">' + options + '</div>' + submitParts +
     (extra ? '<div class="question-extra">' + extra + '</div>' : '') + '</article>' +
     '<div class="review-tools" role="group" aria-label="Review tools">' +
     (state && labels.length && !show ? tool('Show answer', 'show-answer', 'checkbox') : '') +
-    (show && (review || state) ? '<button class="plain" id="toggle-explanations" data-act="toggle-explanations">Hide all explanations</button>' : '') +
+    (!collection && show && (review || state) ? '<button class="plain" id="toggle-explanations" data-act="toggle-explanations">Hide all explanations</button>' : '') +
     '<div class="review-secondary">' +
     (!a.finished ? (ans || state?.shown ? tool('Reset question', 'reset-question', 'history') :
       '<button class="plain" type="button" disabled>' + icon('history') + 'Reset question</button>') : '') +
     (studyTools ? (show && guidance?.rates ? tool(quizView.hideStats ? 'Show stats' : 'Hide stats', 'toggle-stats', quizView.hideStats ? 'eye' : 'eyeoff')
-      : '<button class="plain" type="button" disabled>' + icon('eyeoff') + 'Hide stats</button>') : '') +
+      : (collection ? '' : '<button class="plain" type="button" disabled>' + icon('eyeoff') + 'Hide stats</button>')) : '') +
     '</div></div>' +
     '<nav class="session-footer" aria-label="Question navigation">' +
-    button(review ? 'Exit review' : 'Exit session', review ? 'summary' : 'dashboard') +
+    button(review ? 'Exit review' : 'Exit session', review ? 'summary' : 'exit-reader') +
     '<button aria-label="Previous question" data-jump="' + (a.at - 1) + '"' + (a.at === 0 ? ' disabled' : '') + '>' + icon('left') + '<span>Previous</span></button>' +
     (last ? button(review || a.mode === 'study' ? 'See analysis' : 'Finish exam', review ? 'summary' : 'finish', 'advance')
       : '<button class="advance" aria-label="' + (ans || review ? 'Next' : 'Skip') + ' question" data-jump="' + (a.at + 1) + '"><span>' + (ans || review ? 'Next' : 'Skip') + '</span> ' + icon('right') + '</button>') + '</nav>'
@@ -1380,6 +1417,7 @@ async function showQuestion(a, review, version) {
   try {
     await loadTest(r.t)
     if (version === routeVersion) {
+      if (!qData(a)) throw Error('This question is unavailable in this browser.')
       question(a, review)
       const next = a.refs[a.at + 1]
       if (next && next.t !== r.t) loadTest(next.t).catch(() => {})
@@ -1390,7 +1428,7 @@ async function showQuestion(a, review, version) {
         empty('Unable to load this test', e.message, 'book') +
         '<div class="data-actions">' +
         button('Try again', 'retry') +
-        button('Back to dashboard', 'dashboard') +
+        button(a.collection ? 'Back to collection' : 'Back to dashboard', 'exit-reader') +
         '</div>'
   }
 }
@@ -1400,7 +1438,23 @@ function choose(label) {
   expire()
   if (a.finished) return
   const q = qData(a)
-  if (!q?.options.some((option) => String(option.label) === label)) return
+  const option = q?.options.find(option => String(option.label) === label)
+  if (!option) return
+  if (q.collectionQuestion) {
+    if ((a.mode === 'study' && (a.answers[a.at] || a.studyReview?.[a.at]?.shown)) ||
+      a.eliminated?.[a.at]?.includes(label)) return
+    if (q.groups) {
+      a.drafts ??= {}
+      const choices = a.drafts[a.at] ||= a.answers[a.at]?.label.split(',') || []
+      choices[option.group] = label
+    } else {
+      a.answers[a.at] = { label, at: Date.now(), right: correctLabels(q).includes(label) }
+    }
+    save()
+    question(a)
+    content.querySelector('[data-option="' + CSS.escape(label) + '"]')?.focus({ preventScroll: true })
+    return
+  }
   const labels = correctLabels(q)
   const state = a.mode === 'study' ? choiceState(a, q) : null
   if (state?.revealed.has(label)) {
@@ -1488,7 +1542,7 @@ function summary(a) {
       ['Marks',`${s.marks} / ${a.refs.length * 4}`],['Questions',fmt(a.refs.length)]]) +
     recordSection('Answer breakdown', details + (revealed ? `<p class="record-caption">Revealed without answering: ${fmt(revealed)}</p>` : '')) +
     button('Review answers', 'review', 'primary', 'book'),
-    `<a class="back" href="#statistics/results">${icon('left')}Test results</a>`)
+    `<a class="back" href="#${a.collection ? collectionReturn(a) : 'statistics/results'}">${icon('left')}${a.collection ? 'Back to collection' : 'Test results'}</a>`)
 }
 function settings() {
   modal(
@@ -1510,8 +1564,14 @@ function searchResults() {
   const field = $('global'),
     term = field.value.trim().toLowerCase(),
     output = $('search-results')
+  const attempt = currentA()
   if (!term) {
-    output.innerHTML = '<p class="hint">Enter a topic name or a question ID.</p>'
+    output.innerHTML = '<p class="hint">' + (attempt?.collection
+      ? 'Enter question text or a question ID.' : 'Enter a topic name or a question ID.') + '</p>'
+    return
+  }
+  if (attempt?.collection && qData(attempt)) {
+    output.innerHTML = additionalBanks.searchItems(attempt, term) || '<p class="hint">No matching questions in this collection.</p>'
     return
   }
   const words = term.split(/\s+/)
@@ -1558,11 +1618,13 @@ function searchResults() {
         .join('') || '<p class="hint">No matching topics or question IDs.</p>'
 }
 function searchDialog() {
+  const collection = currentA()?.collection
+  const placeholder = collection ? 'Question text or question ID' : 'Topic name or question ID'
   modal(
-    'Search question bank',
-    '<label class="searchbox">' +
-      icon('search') +
-      '<input id="global" type="search" aria-label="Search by topic name or question ID" placeholder="Topic name or question ID"></label><div class="modal-list" id="search-results"></div>',
+    collection ? 'Search collection' : 'Search question bank',
+    '<label class="searchbox">' + icon('search') +
+      '<input id="global" type="search" aria-label="' + placeholder + '" placeholder="' + placeholder +
+      '"></label><div class="modal-list" id="search-results"></div>',
   )
   $('global').focus()
   searchResults()
@@ -1598,10 +1660,14 @@ function validBackup(raw) {
     !d.saved.every((t) => byID.has(t)) ||
     !Array.isArray(d.questions) ||
     !d.questions.every(validRef) ||
-    !Array.isArray(d.attempts)
+    !Array.isArray(d.attempts) ||
+    (d.collectionAttempts !== undefined && !Array.isArray(d.collectionAttempts)) ||
+    (d.collectionBookmarks !== undefined && (!Array.isArray(d.collectionBookmarks) ||
+      !d.collectionBookmarks.every(ref => additionalBanks.validRef(ref) && typeof ref.title === 'string')))
   )
     throw Error('This backup contains unrecognized records.')
-  for (const a of d.attempts) {
+  for (const a of [...d.attempts, ...(d.collectionAttempts || [])]) {
+    const collection = d.collectionAttempts?.includes(a)
     if (
       !a ||
       typeof a.name !== 'string' ||
@@ -1609,7 +1675,8 @@ function validBackup(raw) {
       !['exam', 'study'].includes(a.mode) ||
       !Array.isArray(a.refs) ||
       !a.refs.length ||
-      !a.refs.every(validRef) ||
+      !a.refs.every(ref => collection ? additionalBanks.validRef(ref) && ref.t === 'collection:' + a.collection : validRef(ref)) ||
+      (collection && a.topic !== undefined && !/^[a-z0-9-]+$/.test(a.topic)) ||
       !Number.isInteger(a.at) ||
       a.at < 0 ||
       a.at >= a.refs.length ||
@@ -1622,7 +1689,7 @@ function validBackup(raw) {
       Array.isArray(a.answers) ||
       !Number.isFinite(a.start) ||
       !Number.isFinite(a.finished) ||
-      (a.mode === 'exam' && !Number.isFinite(a.deadline))
+      (a.mode === 'exam' && !(collection && a.deadline === null) && !Number.isFinite(a.deadline))
     )
       throw Error('The backup includes an incomplete session.')
     for (const [k, v] of Object.entries(a.answers)) {
@@ -1635,6 +1702,11 @@ function validBackup(raw) {
       )
         throw Error('Invalid answer record.')
     }
+    if (a.drafts !== undefined && (!collection || !a.drafts || typeof a.drafts !== 'object' ||
+      Array.isArray(a.drafts) || !Object.entries(a.drafts).every(([i, ids]) =>
+        /^\d+$/.test(i) && Number(i) < a.refs.length && Array.isArray(ids) &&
+        ids.every(id => id === null || typeof id === 'string'))))
+      throw Error('Invalid matching answer drafts.')
     if (a.eliminated !== undefined) {
       if (!a.eliminated || typeof a.eliminated !== 'object' || Array.isArray(a.eliminated) ||
         !Object.entries(a.eliminated).every(([i, ids]) => /^\d+$/.test(i) && Number(i) < a.refs.length &&
@@ -1670,6 +1742,8 @@ function validBackup(raw) {
       q: byID.get(r.t).ids[r.n],
     })),
     attempts: d.attempts,
+    collectionAttempts: d.collectionAttempts || [],
+    collectionBookmarks: d.collectionBookmarks || [],
     notes: Array.isArray(d.notes) ? d.notes.filter(validQuestionEntry).map(restoredNote) : [],
     feedback: Array.isArray(d.feedback) ? d.feedback.filter((entry) =>
       validQuestionEntry(entry) && typeof entry.section === 'string' && Number.isFinite(entry.at),
@@ -1775,6 +1849,9 @@ function render() {
 function action(type) {
   const a = currentA()
   switch (type) {
+    case 'exit-reader':
+      if (dialog.open) dialog.close()
+      return go(a?.collection ? collectionReturn(a) : 'dashboard')
     case 'dashboard':
     case 'custom':
       return go(type)
@@ -1895,7 +1972,7 @@ function action(type) {
       return toggleQuestionActions($('question-actions')?.hidden)
     case 'copy-qid':
       if (a && qData(a) && navigator.clipboard)
-        navigator.clipboard.writeText(qData(a).id)
+        navigator.clipboard.writeText(qData(a).sourceId || qData(a).id)
           .then(() => notice('Question ID copied'))
           .catch(() => notice('Select the question ID to copy it.'))
       else notice('Select the question ID to copy it.')
@@ -1910,6 +1987,18 @@ function action(type) {
       navigator.clipboard?.writeText(field.value)
         .then(() => notice('Question link copied'))
         .catch(() => notice('Copy the selected link.'))
+      return
+    }
+    case 'submit-parts': {
+      if (!a || a.finished || a.pausedAt) return
+      const q = qData(a)
+      const draft = a.drafts?.[a.at] || []
+      if (!q?.groups?.every((group, index) => group.options.some(o => o.label === draft[index]) &&
+        !a.eliminated?.[a.at]?.includes(draft[index]))) return
+      const correct = correctLabels(q)
+      a.answers[a.at] = { label: draft.join(','), at: Date.now(), right: correct.every((label, index) => draft[index] === label) }
+      save()
+      question(a)
       return
     }
     case 'show-answer':
@@ -1980,6 +2069,7 @@ function action(type) {
         delete a.answers[a.at]
         if (a.studyReview) delete a.studyReview[a.at]
         if (a.eliminated) delete a.eliminated[a.at]
+        if (a.drafts) delete a.drafts[a.at]
         resetQuestionView()
         save()
         render()
@@ -2309,7 +2399,7 @@ document.addEventListener('keydown', (e) => {
   if (k === 'm') action('flag')
   else if (k === 's') action('qmark')
   else if (k === 'p') action('palette')
-  else if (kind === 'session') {
+  else if (kind === 'session' && !qData(a).groups) {
     const q = qData(a),
       o = /^[1-9]$/.test(k)
         ? q.options[Number(k) - 1]

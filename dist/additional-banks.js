@@ -151,99 +151,178 @@ const additionalBanks = (() => {
         rows = questions([{ stem:data.get('stem'), choices:data.get('choices').split(/\r?\n/).filter(c => c.trim()), answer:Number(data.get('answer')), explanation:data.get('explanation') }])
       }
       await update('banks', bank.id, existing => ({ ...existing, questions: existing.questions.concat(rows) }))
+      cache.delete(refKey(bank.id))
       if (form.isConnected) { go(path); notice(rows.length === 1 ? 'Question added' : rows.length + ' questions added') }
     })
   }
 
-  function bankHome(bank, session, topic) {
+  function bankHome(bank, session, topic, legacy) {
     const path = 'banks/' + bank.id
-    const ongoing = session && !session.finished
+    const ongoing = (session || legacy) && !(session || legacy).finished
+    const resumePath = session ? 'session/' + session.id : path + '/practice'
     const count = topic?.count ?? bank.count ?? bank.questions.length
     let practice = '<p class="record-empty">Add questions to start a practice session.</p>'
-    if (ongoing) practice = recordRow('Current session', session.answers.length + ' of ' + session.questions.length + ' answered', link(path + '/practice','Resume'))
+    if (ongoing) practice = recordRow('Current session', (session ? Object.keys(session.answers).length : legacy.answers.length) + ' of ' + (session?.refs.length ?? legacy.questions.length) + ' answered', link(resumePath,'Resume'))
     else if (count) practice = `<form class="bank-form">
       <label>Number of questions<input type="number" name="count" min="1" max="${count}" value="${Math.min(20,count)}" required></label>
       <fieldset><legend>Show explanations</legend>
-        <label><input type="radio" name="feedback" value="immediate" ${session?.feedback !== 'end' ? 'checked' : ''}>After each answer</label>
-        <label><input type="radio" name="feedback" value="end" ${session?.feedback === 'end' ? 'checked' : ''}>After the session</label></fieldset>
+        <label><input type="radio" name="feedback" value="immediate" ${session?.mode !== 'exam' ? 'checked' : ''}>After each answer</label>
+        <label><input type="radio" name="feedback" value="end" ${session?.mode === 'exam' ? 'checked' : ''}>After the session</label></fieldset>
       ${errorBox}<button class="btn primary" type="submit">Start practice</button></form>`
     page(topic?.title || bank.name, `<p class="record-caption">${[topic ? topic.group : bank.subject, bank.source, fmt(count) + ' questions'].filter(Boolean).map(esc).join(' · ')}</p>` +
       recordSection(topic || !bank.published ? 'Practice' : 'Practice all topics', practice) +
       (bank.published && !topic ? bankTopics(bank, path) : '') +
-      (session?.finished ? recordSection('Latest result', recordRow('Completed session', scoreText(session), link(path + '/practice','Review answers'))) : '') +
+      (session?.finished || !session && legacy?.finished ? recordSection('Latest result',
+        recordRow('Completed session', session ? session.score.right + ' of ' + session.refs.length + ' correct' : '',
+          link(session ? 'result/' + session.id : path + '/practice', 'Review answers'))) : '') +
+      collectionBookmarks(bank, path) +
       (!bank.published ? recordSection('Bank tools', `<div class="bank-actions">${link(path+'/add','Add a question')}${link(path+'/import','Import JSON')}
         ${bank.questions.length ? '<button class="btn" data-export-bank>Export questions</button>' : ''}</div>`) : ''), topic ? back(path, bank.name) : back('banks','Other collections'))
     const exportButton = content.querySelector('[data-export-bank]')
     if (exportButton) exportButton.onclick = () => downloadFile(JSON.stringify({name:bank.name,subject:bank.subject,source:bank.source,questions:bank.questions},null,2), 'question-bank.json','application/json')
     if (!ongoing && count) bindForm(async (data, form) => {
       const limit = Number(data.get('count'))
-      const available = bank.published ? await publishedQuestions(bank, topic) : bank.questions
+      const key = refKey(bank.id)
+      const reader = await loadTest(key)
       if (!form.isConnected) return
-      const next = {
-        id: bank.id, token: crypto.randomUUID(), questions: mix(available.slice()).slice(0, limit),
-        answers: [], at: 0, finished: false, feedback: data.get('feedback'), topic: topic?.id,
+      const current = attemptFor(bank.id)
+      if (current && !current.finished) return openAttempt(current)
+      let start = 0
+      let end = reader.questions.length
+      if (topic) {
+        const position = bank.topics.indexOf(topic)
+        start = bank.topics.slice(0, position).reduce((sum, item) => sum + item.count, 0)
+        end = start + topic.count
       }
-      await update('sessions', bank.id, existing => existing && !existing.finished ? existing : next)
-      if (form.isConnected) go(path + '/practice')
+      const available = Array.from({ length: end - start }, (_, index) => ({ t: key, n: start + index }))
+      const attempt = newAttempt(bank, mix(available).slice(0, limit), data.get('feedback'), topic)
+      addAttempt(attempt)
+      openAttempt(attempt)
     })
   }
 
-  function partAnswer(answer, index) {
-    return Array.isArray(answer) ? answer[index] : answer
+  function collectionBookmarks(bank, path) {
+    if (route() !== path) return ''
+    const bookmarked = db.collectionBookmarks.filter(ref => ref.t === refKey(bank.id))
+    if (!bookmarked.length) return ''
+    return recordSection('Bookmarked questions', bookmarked.map(ref =>
+      recordRow(ref.title, '', link(questionPath(ref), 'Open question'))).join(''))
   }
-  function isCorrect(question, answer) {
-    return (question.parts || [question]).every((part, i) => partAnswer(answer, i) === part.answer)
-  }
-  function scoreText(session) {
-    const correct = session.answers.filter((answer,i) => isCorrect(session.questions[i], answer)).length
-    return correct + ' of ' + session.questions.length + ' correct'
-  }
-  function feedback(question, answer) {
-    const parts = question.parts || [question]
-    return `<div class="bank-feedback"><strong>${isCorrect(question, answer) ? 'Correct' : 'Incorrect'}</strong>
-      ${parts.map((part, index) => `<div class="bank-feedback-part">
-        ${part.prompt ? '<p><strong>' + esc(part.prompt) + '</strong></p>' : ''}
-        <p>Your answer · ${esc(part.choices[partAnswer(answer, index)-1])}</p>
-        <p>Correct answer · ${esc(part.choices[part.answer-1])}</p>
-      </div>`).join('')}
-      ${question.explanation ? '<p>' + esc(question.explanation) + '</p>' : ''}</div>`
-  }
-  function practicePage(bank, session) {
-    const path = 'banks/' + bank.id
-    if (!session) return go(path)
-    const topic = bank.topics?.find(entry => entry.id === session.topic)
-    const parent = topic ? back(path + '/topics/' + topic.id, topic.title) : back(path, bank.name)
-    if (session.finished) {
-      page('Session result', '<p class="record-caption">' + scoreText(session) + '</p>' + session.questions.map((question,index) =>
-        `<details class="bank-review"><summary>${index+1}. ${esc(question.stem)}</summary>${feedback(question, session.answers[index])}</details>`).join(''), parent)
-      return
-    }
-    const q = session.questions[session.at]
-    const answered = session.answers.length > session.at
-    const answer = session.answers[session.at]
-    const parts = q.parts || [q]
-    const fields = parts.map((part, index) => `<fieldset class="bank-question"><legend>${esc(part.prompt || q.stem)}</legend>
-      ${part.choices.map((choice, i) => `<label><input type="radio" name="choice-${index}" value="${i+1}" required
-        ${answered ? 'disabled' : ''} ${partAnswer(answer, index) === i+1 ? 'checked' : ''}>${esc(choice)}</label>`).join('')}</fieldset>`).join('')
-    page(bank.name, `<form class="bank-form"><p class="record-caption">${topic ? esc(topic.title) + ' · ' : ''}Question ${session.at+1} of ${session.questions.length}${q.id ? ' · Examy #' + esc(q.id) : ''}</p>
-      ${q.parts ? '<p class="bank-prompt">' + esc(q.stem) + '</p>' : ''}${fields}
-      ${answered ? feedback(q, answer) : ''}${errorBox}
-      <button type="submit" class="btn primary">${answered ? (session.at + 1 === session.questions.length ? 'View result' : 'Next question') : 'Submit answer'}</button></form>`, parent)
-    bindForm(async (data, form) => {
-      await update('sessions', bank.id, current => {
-        if (current.token !== session.token || current.finished || current.at !== session.at || current.answers.length !== session.answers.length) return current
-        if (!answered) {
-          const choices = parts.map((part, index) => Number(data.get('choice-' + index)))
-          current.answers.push(q.parts ? choices : choices[0])
-        }
-        if (answered || current.feedback === 'end') {
-          current.at++
-          current.finished = current.at === current.questions.length
-        }
-        return current
+
+  const refPrefix = 'collection:'
+  const refKey = bankId => refPrefix + bankId
+  const owns = key => typeof key === 'string' && key.startsWith(refPrefix)
+  const validRef = ref => ref && /^collection:(?:published-[a-z0-9_-]+|[a-f0-9-]{36})$/.test(ref.t) &&
+    Number.isSafeInteger(ref.n) && ref.n >= 0
+  const validQuestionId = id => /^collection:(?:published-[a-z0-9_-]+|[a-f0-9-]{36}):\d+$/.test(id)
+  const questionPath = ref => 'banks/' + ref.t.slice(refPrefix.length) + '/question/' + ref.n
+
+  function readerData(bank, rows) {
+    const key = refKey(bank.id)
+    return { name: bank.name, questions: rows.map((row, index) => {
+      const options = []
+      const correct = []
+      const groups = (row.parts || [row]).map((part, group) => {
+        const choices = part.choices.map((text, choice) => {
+          const letter = choice < 26 ? String.fromCharCode(65 + choice) : String(choice + 1)
+          const label = row.parts ? (group + 1) + letter : letter
+          if (choice + 1 === part.answer) correct.push(label)
+          return { label, letter, text, group }
+        })
+        options.push(...choices)
+        return { prompt: part.prompt, options: choices }
       })
-      if (form.isConnected) render()
+      return {
+        id: key + ':' + index, sourceId: row.id, path: questionPath({ t: key, n: index }),
+        text: row.stem, explanation: row.explanation ? '<p>' + esc(row.explanation).replace(/\n/g, '<br>') + '</p>' : '',
+        options, groups: row.parts ? groups : null, _grade: { correct_labels: correct }, collectionQuestion: true,
+      }
+    }) }
+  }
+
+  async function loadQuestions(key) {
+    const bank = await loadBank(key.slice(refPrefix.length))
+    if (!bank) throw Error('This collection is unavailable in this browser.')
+    const rows = bank.published ? await publishedQuestions(bank) : bank.questions
+    return readerData(bank, rows)
+  }
+
+  function attemptFor(bankId) {
+    return db.collectionAttempts.findLast(a => a.collection === bankId && !a.single)
+  }
+
+  function newAttempt(bank, refs, feedback, topic, single = false) {
+    return {
+      id: uid(), collection: bank.id, topic: topic?.id, single, refs,
+      name: topic ? topic.title + ' · ' + bank.name : bank.name,
+      at: 0, start: Date.now(), finished: 0, mode: feedback === 'end' ? 'exam' : 'study',
+      deadline: null, flags: [], answers: {},
+    }
+  }
+
+  function openAttempt(attempt, review = false) {
+    go((attempt.finished ? review ? 'review/' : 'result/' : 'session/') + attempt.id)
+  }
+
+  function addAttempt(attempt) {
+    const collectionAttempts = [...db.collectionAttempts, attempt]
+    if (!save({ ...db, collectionAttempts })) throw Error('Could not save this session.')
+    db.collectionAttempts = collectionAttempts
+  }
+
+  async function resumeLegacy(bank, legacy, version) {
+    const rows = bank.published ? await publishedQuestions(bank) : bank.questions
+    const key = refKey(bank.id)
+    const data = cache.get(key) || readerData(bank, rows)
+    const topic = bank.topics?.find(item => item.id === legacy.topic)
+    const refs = legacy.questions.map(row => {
+      const n = bank.published ? rows.findIndex(item => item.id === row.id)
+        : rows.findIndex(item => JSON.stringify(item) === JSON.stringify(row))
+      if (n === -1) throw Error('A question from your previous session is unavailable.')
+      return { t: key, n }
     })
+    if (version !== routeVersion) return
+    cache.set(key, data)
+    const existing = attemptFor(bank.id)
+    if (existing) return openAttempt(existing, true)
+    const attempt = newAttempt(bank, refs, legacy.feedback, topic)
+    attempt.at = legacy.finished ? 0 : legacy.at
+    legacy.answers.forEach((value, i) => {
+      const q = data.questions[refs[i].n]
+      const labels = (q.groups || [q]).map((group, n) =>
+        group.options[(Array.isArray(value) ? value[n] : value) - 1]?.label)
+      if (labels.every(Boolean)) {
+        const correct = correctLabels(q)
+        attempt.answers[i] = { label: labels.join(','), right: labels.every((label, n) => label === correct[n]), at: attempt.start }
+      }
+    })
+    if (legacy.finished) {
+      attempt.finished = attempt.start
+      attempt.score = score(attempt)
+    }
+    addAttempt(attempt)
+    openAttempt(attempt, true)
+  }
+
+  async function openSingleQuestion(bank, index, version) {
+    const key = refKey(bank.id)
+    const data = await loadTest(key)
+    if (version !== routeVersion) return
+    if (!data.questions[index]) return go('banks/' + bank.id)
+    const ref = { t: key, n: index }
+    const existing = db.collectionAttempts.findLast(attempt => attempt.collection === bank.id &&
+      !attempt.finished && attempt.single && attempt.refs[0]?.n === index)
+    if (existing) return openAttempt(existing)
+    const attempt = newAttempt(bank, [ref], 'immediate', null, true)
+    addAttempt(attempt)
+    openAttempt(attempt)
+  }
+
+  function searchItems(attempt, term) {
+    const rows = cache.get(refKey(attempt.collection))?.questions || []
+    return rows.filter(q => (q.sourceId && String(q.sourceId).toLowerCase() === term) ||
+      q.text.toLowerCase().includes(term)).slice(0, 24).map(q =>
+        `<a class="collection-search-result" href="#${q.path}">${esc(questionExcerpt(q))}</a>`).join('')
   }
 
   async function renderBanks(id, view, topicId, version) {
@@ -261,14 +340,21 @@ const additionalBanks = (() => {
       const [bank, session] = await Promise.all([loadBank(id), read('sessions',id)])
       if (!current()) return
       if (!bank) return go('banks')
-      if (view === 'practice') return practicePage(bank,session)
+      const attempt = attemptFor(id)
+      if (view === 'practice') {
+        if (attempt) return openAttempt(attempt, true)
+        if (!session) return go('banks/' + id)
+        return await resumeLegacy(bank, session, version)
+      }
+      if (view === 'question' && /^\d+$/.test(topicId))
+        return await openSingleQuestion(bank, Number(topicId), version)
       if (!bank.published && ['add','import'].includes(view)) return questionForm(bank, view === 'import')
       const topic = view === 'topics' && bank.topics?.find(entry => entry.id === topicId)
       if (view === 'topics' && !topic) return go('banks/' + id)
-      bankHome(bank, session, topic)
+      bankHome(bank, attempt, topic, session)
     } catch {
       if (current()) page('Other collections','<p role="alert">Could not open bank storage or load the bank. Reload this page to try again.</p>',back('banks','Other collections'))
     }
   }
-  return { render: renderBanks }
+  return { render: renderBanks, loadQuestions, owns, validRef, validQuestionId, searchItems }
 })()

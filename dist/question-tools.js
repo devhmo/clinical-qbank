@@ -58,10 +58,10 @@ function questionGuidance(q) {
   return guidance
 }
 
-function reviewOption(option, answer, labels, guidance, expanded) {
+function reviewOption(option, answer, labels, guidance, expanded, summaryOnly = false) {
   const label = String(option.label)
   const correct = labels.includes(label)
-  const selected = answer?.label === label
+  const selected = summaryOnly ? answer?.label.split(',').includes(label) : answer?.label === label
   const rate = guidance.rates?.[label]
   const rationale = guidance.options.get(label) || ''
   const learningPoint =
@@ -71,7 +71,7 @@ function reviewOption(option, answer, labels, guidance, expanded) {
         '</p></div>'
       : ''
   const header =
-    '<span class="answer-letter">' + esc(label) + '</span><span class="answer-title">' +
+    '<span class="answer-letter">' + esc(option.letter || label) + '</span><span class="answer-title">' +
     esc(clean(option.text)) + '<span class="sr">' +
     (correct ? ' · Correct answer' : '') +
     (selected ? ' · Your answer' : '') +
@@ -81,6 +81,9 @@ function reviewOption(option, answer, labels, guidance, expanded) {
         (quizView.hideStats ? ' hidden' : '') + '>' + rate + '%</span>'
       : '')
   const classes = 'answer-review' + (correct ? ' is-correct' : labels.length ? (selected ? ' is-incorrect' : ' distractor') : '') + (selected ? ' selected' : '')
+  if (summaryOnly) return '<div class="' + classes + '"><div class="answer-summary">' + header +
+    '<span class="answer-result" aria-hidden="true">' + (correct ? '✓' : selected ? '×' : '') +
+    '</span></div></div>'
   const topic = correct && byID.get(guidance.topic)
   const topicLink = topic ? '<a class="answer-topic" href="#test/' + esc(topic.id) + '">' +
     icon('book') + esc(topic.title) + '</a>' : ''
@@ -178,7 +181,7 @@ function questionEditor(q, section = '') {
 function saveQuestionEditor(form) {
   const q = form.dataset.qid
   const text = new FormData(form).get('text').trim()
-  if (!qindex.has(q.toLowerCase()) || !text) return
+  if ((!qindex.has(q.toLowerCase()) && !additionalBanks.validQuestionId(q)) || !text) return
   const feedback = [...db.feedback, { q, section: form.dataset.section, text, at: Date.now() }]
   if (!save({ ...db, feedback })) return
   db.feedback = feedback
@@ -187,7 +190,7 @@ function saveQuestionEditor(form) {
 }
 
 function validQuestionEntry(entry) {
-  return entry && typeof entry.q === 'string' && qindex.has(entry.q.toLowerCase()) &&
+  return entry && typeof entry.q === 'string' && (qindex.has(entry.q.toLowerCase()) || additionalBanks.validQuestionId(entry.q)) &&
     typeof entry.text === 'string' && entry.text.length <= 4000
 }
 
@@ -197,9 +200,9 @@ function exportAnki(q) {
   const answer = q.options.filter((option) => correct.includes(String(option.label)))
     .map((option) => esc(option.label) + '. ' + esc(clean(option.text))).join('<br>')
   const format = (value) => value.replace(/[\t\r\n]+/g, ' ').replace(/"/g, '""')
-  const front = esc(clean(q.text)) + '<br><br>' + q.options.map((option) =>
-    esc(option.label) + '. ' + esc(clean(option.text)),
-  ).join('<br>')
+  const front = esc(clean(q.text)) + '<br><br>' + (q.groups || [q]).map(group =>
+    (group.prompt ? esc(group.prompt) + '<br>' : '') + group.options.map(option =>
+      esc(option.label) + '. ' + esc(clean(option.text))).join('<br>')).join('<br><br>')
   const rationale = correct.map((label) => guidance.options.get(label) || '').join('<br>')
   const back = (answer || esc(clean(q.correct_answer))) + '<br><br>' + (rationale || guidance.general)
   const filename = 'casequire-' + q.id.replace(/[^\w-]/g, '_') + '-anki.txt'
