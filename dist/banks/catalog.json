@@ -102,6 +102,7 @@
         "group": "Obstetrics",
         "count": 22
       }
-    ]
+    ],
+    "taxonomy": "examy-topics.json"
   }
 ]

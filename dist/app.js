@@ -1342,7 +1342,10 @@ function question(a, review = false) {
     ? q.groups.map((group, index) => '<section class="matching-group" aria-label="Part ' + (index + 1) +
         '"><p class="matching-prompt">' + esc(group.prompt) + '</p>' + group.options.map(renderOption).join('') + '</section>').join('')
     : q.options.map(renderOption).join('')
-  const extra = show ? explanation(q, guidance) + relatedTopicLinks(questionId(qRef(a))) : ''
+  const topicLink = q.classifiedTopic
+    ? '<div class="classification"><a class="chip" href="#banks/' + a.collection + '/topics/' +
+      q.classifiedTopic.id + '">' + esc(q.classifiedTopic.title) + '</a></div>' : ''
+  const extra = show ? explanation(q, guidance) + relatedTopicLinks(questionId(qRef(a))) + topicLink : ''
   const submitParts = q.groups && !review && !show
     ? '<div class="matching-submit"><button class="btn primary" data-act="submit-parts"' +
       (q.groups.every((_, index) => draft[index] && !a.eliminated?.[a.at]?.includes(draft[index])) ? '' : ' disabled') +

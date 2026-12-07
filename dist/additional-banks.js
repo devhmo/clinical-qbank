@@ -71,23 +71,37 @@ const additionalBanks = (() => {
     if (!/^[a-z0-9_-]+$/.test(key)) return
     const entry = (await catalog()).find(item => item.id === key)
     if (!entry) return
-    return { ...entry, id, key, published: true }
+    const classified = entry.taxonomy ? await loadTaxonomy(entry.taxonomy) : []
+    return { ...entry, id, key, classified, published: true }
   }
 
-  async function publishedQuestions(bank, topic) {
-    const topics = topic ? [topic] : bank.topics
-    const groups = await Promise.all(topics.map(async entry => {
+  const taxonomies = new Map()
+  function loadTaxonomy(file) {
+    if (!taxonomies.has(file)) {
+      const request = fetch('banks/' + file).then(response => {
+        if (!response.ok) throw Error('The topic index could not be loaded.')
+        return response.json()
+      }).then(topics => topics.map(topic => ({ ...topic, count: topic.questions.length })))
+        .catch(error => { taxonomies.delete(file); throw error })
+      taxonomies.set(file, request)
+    }
+    return taxonomies.get(file)
+  }
+
+  async function publishedQuestions(bank) {
+    const groups = await Promise.all(bank.topics.map(async entry => {
       const response = await fetch('banks/' + bank.key + '/' + entry.id + '.json')
       if (!response.ok) throw Error('Could not load ' + entry.title + '. Try again.')
       const rows = await response.json()
       if (!Array.isArray(rows) || rows.length !== entry.count)
         throw Error('Could not load the complete ' + entry.title + ' question set.')
-      return rows
+      return rows.map(row => ({ ...row, sourceTopic: entry.id }))
     }))
     return groups.flat()
   }
 
   function bankTopics(bank, path) {
+    if (bank.classified.length) return classifiedTopics(bank.classified, path)
     const groups = new Map()
     for (const topic of bank.topics) {
       if (!groups.has(topic.group)) groups.set(topic.group, [])
@@ -96,6 +110,26 @@ const additionalBanks = (() => {
     return recordSection('Topics', '<div class="bank-topics">' + Array.from(groups, ([group, entries]) =>
       `<section><h3>${esc(group)}</h3>${entries.map(topic =>
         `<a href="#${path}/topics/${topic.id}"><span>${esc(topic.title)}</span><small>${fmt(topic.count)} questions</small></a>`).join('')}</section>`
+    ).join('') + '</div>')
+  }
+
+  function classifiedTopics(topics, path) {
+    const subjects = new Map()
+    for (const topic of topics) {
+      if (!subjects.has(topic.subject)) subjects.set(topic.subject, new Map())
+      const groups = subjects.get(topic.subject)
+      if (!groups.has(topic.group)) groups.set(topic.group, [])
+      groups.get(topic.group).push(topic)
+    }
+
+    return recordSection('Topics', '<div class="classified-topics">' + Array.from(subjects, ([subject, groups]) =>
+      `<section><h3>${esc(subject)}</h3>${Array.from(groups, ([group, entries]) => {
+        const total = entries.reduce((sum, topic) => sum + topic.count, 0)
+        return `<details class="classified-group">
+          <summary><span>${esc(group)}</span><small>${fmt(total)} questions</small></summary>
+          <ul>${entries.map(topic => `<li><a href="#${path}/topics/${topic.id}"><span>${esc(topic.title)}</span>
+            <small>${fmt(topic.count)}</small></a></li>`).join('')}</ul></details>`
+      }).join('')}</section>`
     ).join('') + '</div>')
   }
 
@@ -169,7 +203,7 @@ const additionalBanks = (() => {
         <label><input type="radio" name="feedback" value="immediate" ${session?.mode !== 'exam' ? 'checked' : ''}>After each answer</label>
         <label><input type="radio" name="feedback" value="end" ${session?.mode === 'exam' ? 'checked' : ''}>After the session</label></fieldset>
       ${errorBox}<button class="btn primary" type="submit">Start practice</button></form>`
-    page(topic?.title || bank.name, `<p class="record-caption">${[topic ? topic.group : bank.subject, bank.source, fmt(count) + ' questions'].filter(Boolean).map(esc).join(' · ')}</p>` +
+    page(topic?.title || bank.name, `<p class="record-caption">${[...(topic ? [topic.subject, topic.group] : [bank.subject]), bank.source, fmt(count) + ' questions'].filter(Boolean).map(esc).join(' · ')}</p>` +
       recordSection(topic || !bank.published ? 'Practice' : 'Practice all topics', practice) +
       (bank.published && !topic ? bankTopics(bank, path) : '') +
       (session?.finished || !session && legacy?.finished ? recordSection('Latest result',
@@ -187,14 +221,12 @@ const additionalBanks = (() => {
       if (!form.isConnected) return
       const current = attemptFor(bank.id)
       if (current && !current.finished) return openAttempt(current)
-      let start = 0
-      let end = reader.questions.length
-      if (topic) {
-        const position = bank.topics.indexOf(topic)
-        start = bank.topics.slice(0, position).reduce((sum, item) => sum + item.count, 0)
-        end = start + topic.count
-      }
-      const available = Array.from({ length: end - start }, (_, index) => ({ t: key, n: start + index }))
+      const included = topic?.questions ? new Set(topic.questions) : null
+      const available = reader.questions.flatMap((question, n) => {
+        if (included ? !included.has(question.sourceId) : topic && question.sourceTopic !== topic.id) return []
+        return [{ t: key, n }]
+      })
+      if (available.length !== count) throw Error('The topic index does not match the available questions.')
       const attempt = newAttempt(bank, mix(available).slice(0, limit), data.get('feedback'), topic)
       addAttempt(attempt)
       openAttempt(attempt)
@@ -219,6 +251,8 @@ const additionalBanks = (() => {
 
   function readerData(bank, rows) {
     const key = refKey(bank.id)
+    const classification = new Map((bank.classified || []).flatMap(topic =>
+      topic.questions.map(id => [id, topic])))
     return { name: bank.name, questions: rows.map((row, index) => {
       const options = []
       const correct = []
@@ -233,6 +267,8 @@ const additionalBanks = (() => {
         return { prompt: part.prompt, options: choices }
       })
       return {
+        sourceTopic: row.sourceTopic,
+        classifiedTopic: classification.get(row.id),
         id: key + ':' + index, sourceId: row.id, path: questionPath({ t: key, n: index }),
         text: row.stem, explanation: row.explanation ? '<p>' + esc(row.explanation).replace(/\n/g, '<br>') + '</p>' : '',
         options, groups: row.parts ? groups : null, _grade: { correct_labels: correct }, collectionQuestion: true,
@@ -349,7 +385,8 @@ const additionalBanks = (() => {
       if (view === 'question' && /^\d+$/.test(topicId))
         return await openSingleQuestion(bank, Number(topicId), version)
       if (!bank.published && ['add','import'].includes(view)) return questionForm(bank, view === 'import')
-      const topic = view === 'topics' && bank.topics?.find(entry => entry.id === topicId)
+      const topic = view === 'topics' && (bank.classified?.find(entry => entry.id === topicId) ||
+        bank.topics?.find(entry => entry.id === topicId))
       if (view === 'topics' && !topic) return go('banks/' + id)
       bankHome(bank, attempt, topic, session)
     } catch {

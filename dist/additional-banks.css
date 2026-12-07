@@ -17,3 +17,19 @@
 .bank-topics a:hover { background: var(--soft); }
 .bank-topics small { flex-shrink: 0; color: var(--muted); }
 @media (max-width: 620px) { .bank-topics { grid-template-columns: 1fr; } }
+
+.classified-topics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.75rem; }
+.classified-topics h3 { margin: 1rem 0 .35rem; font-size: 1.05rem; }
+.classified-group { border-bottom: 1px solid var(--line); }
+.classified-group summary, .classified-group a { display: flex; align-items: center; gap: .65rem; min-height: 44px; padding: .5rem .2rem; overflow-wrap: anywhere; }
+.classified-group summary { font-weight: 650; list-style: none; }
+.classified-group summary::-webkit-details-marker { display: none; }
+.classified-group summary::before { content: "›"; flex: 0 0 .8rem; color: var(--muted); }
+.classified-group[open] summary::before { transform: rotate(90deg); }
+.classified-group ul { margin: 0; padding: 0 0 .35rem; list-style: none; }
+.classified-group a { padding-inline-start: 1.65rem; text-decoration: none; color: var(--text); }
+.classified-group a:hover { background: var(--soft); }
+.classified-group small { margin-inline-start: auto; flex-shrink: 0; font-weight: 400; color: var(--muted); }
+@media (max-width: 720px) { .classified-topics { grid-template-columns: 1fr; } }
+.question-extra .classification { padding-block: .25rem .7rem; }
+.question-extra .classification a { overflow-wrap: anywhere; }
