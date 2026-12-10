@@ -1,7 +1,8 @@
 name: Check account sync
 on:
   push:
-    branches: [feature/account-progress-sync]
+    branches: [main, feature/account-progress-sync]
+    paths: ['.github/workflows/account-sync.yml', 'dist/account*.js', 'dist/app.js', 'dist/additional-banks.js', 'tests/account-sync.cjs']
   pull_request:
     paths: ['dist/account*.js', 'dist/app.js', 'dist/additional-banks.js', 'tests/account-sync.cjs']
 permissions:
@@ -24,3 +25,30 @@ jobs:
           python3 -m http.server 4173 --bind 127.0.0.1 >"$RUNNER_TEMP/casequire-server.log" 2>&1 &
           for i in {1..20}; do curl -fsS http://127.0.0.1:4173/dist/ >/dev/null && break; sleep 1; done
           NODE_PATH="$RUNNER_TEMP/account-test/node_modules" node tests/account-sync.cjs
+      - name: Check production account entry point and Supabase Auth
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict'
+          import {readFileSync} from 'node:fs'
+          const origin = 'https://clinical-qbank-zeta.vercel.app/dist/'
+          const local = readFileSync('dist/account-api.js','utf8')
+          let live = false
+          for (let i=0; i<24 && !live; i++) {
+            const [page,api] = await Promise.all([fetch(origin,{cache:'no-store'}), fetch(origin+'account-api.js',{cache:'no-store'})])
+            live = page.ok && api.ok && (await page.text()).includes('account-ui.js') && (await api.text()) === local
+            if (!live) await new Promise(done => setTimeout(done,5000))
+          }
+          assert.ok(live,'Production has not served the account release')
+          const project = local.match(/const origin = '([^']+)'/)[1]
+          const apikey = local.match(/const publicKey = "([^"]+)"/)[1]
+          const headers = {apikey,Origin:new URL(origin).origin}
+          const settings = await fetch(project+'/auth/v1/settings',{headers})
+          assert.equal(settings.status,200,'Auth settings endpoint')
+          assert.equal((await settings.json()).external.email,true,'Email sign-in enabled')
+          const privateData = await fetch(project+'/rest/v1/rpc/casequire_changes',{method:'POST',
+            headers:{...headers,'Content-Type':'application/json'},body:'{"after_revision":0}'})
+          assert.ok([401,403].includes(privateData.status),'Anonymous browser cannot read account records')
+          console.log('Production page, client assets, Auth and private RPC checked.')
+          JS
