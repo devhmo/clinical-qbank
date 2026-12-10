@@ -1,0 +1,26 @@
+name: Check account sync
+on:
+  push:
+    branches: [feature/account-progress-sync]
+  pull_request:
+    paths: ['dist/account*.js', 'dist/app.js', 'dist/additional-banks.js', 'tests/account-sync.cjs']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install test browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/account-test" --no-save --ignore-scripts playwright@1.56.1
+          "$RUNNER_TEMP/account-test/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Exercise phone and tablet study flows
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 >"$RUNNER_TEMP/casequire-server.log" 2>&1 &
+          for i in {1..20}; do curl -fsS http://127.0.0.1:4173/dist/ >/dev/null && break; sleep 1; done
+          NODE_PATH="$RUNNER_TEMP/account-test/node_modules" node tests/account-sync.cjs
