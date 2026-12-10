@@ -28,6 +28,7 @@ const blank = () => ({
   readerScale: 100,
   layout: 'grid',
 })
+if (/^#(?:access_token|error|error_code)=/.test(location.hash)) history.replaceState(null,'',location.pathname+'#data')
 let accountBoot = Boolean(accountApi.session())
 let db
 try {
@@ -1872,7 +1873,7 @@ function action(type) {
   switch (type) {
     case 'account-sign-in': return accountDialog(false)
     case 'account-register': return accountDialog(true)
-    case 'account-sync': return accountSync.sync().then(ok => { if (!ok) notice(accountSync.status()) })
+    case 'account-sync': return accountSync.sync().then(ok => { if (!ok) { dataPage(); notice(accountSync.status()) } })
     case 'account-versions': return accountSync.exportVersions()
     case 'account-sign-out': return accountSync.signOut().catch(error => notice(error.message))
     case 'exit-reader':

@@ -5,7 +5,7 @@ const accountApi = (() => {
   const publicKey = "sb_publishable_aBJcT_UwMCrqdBEWlDlXQw_CDgi5OSe"
   const authKey = 'casequire-auth-v1'
   function session() {
-    return JSON.parse(localStorage.getItem(authKey) || 'null')
+    try { return JSON.parse(localStorage.getItem(authKey) || 'null') } catch { return null }
   }
   function remember(result) {
     if (!result?.user?.id || !result.access_token || !result.refresh_token) throw Error('Incomplete account response.')
