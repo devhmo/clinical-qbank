@@ -343,7 +343,7 @@ function showNoteEditor(question) {
     if (!save({ ...db, notes })) return showMessage('Browser storage is full. Remove an attachment or free up space and try again.')
     db.notes = notes
     closeEditor(next)
-    notice('Notes saved on this device')
+    notice('Note saved')
   })
   renderImages()
   form.scrollIntoView({ block: 'center' })

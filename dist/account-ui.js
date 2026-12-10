@@ -5,7 +5,7 @@ function accountSection() {
   if (!session) return recordSection('Account',recordRow('Study across devices','Sign in before starting a session to sync it to your account.',
     button('Sign in','account-sign-in','primary')+button('Create account','account-register')))
   const heading = '<div class="record-row"><div><strong>'+esc(session.email)+'</strong><p id="account-sync-status" role="status">'+esc(accountSync.status())+'</p></div>'+
-    '<div class="record-actions">'+button('Sync now','account-sync')+button('Sign out','account-sign-out')+'</div></div>'
+    '<div class="record-actions">'+button('Sync now','account-sync')+button('Sign in again','account-sign-in')+button('Sign out','account-sign-out')+'</div></div>'
   const versions = accountSync.conflictCount ? recordRow('Other note versions','Saved when the same note was edited on two devices.',
     button('Download versions','account-versions')) : ''
   return recordSection('Account',heading+versions)

@@ -166,8 +166,10 @@ const accountSync = (() => {
     owner = accountApi.session()?.id
     if (!owner) return
     refs = accountReferences(topics,await getCollections())
-    present(await base(),true)
-    schedule(0)
+    const snapshot = await base()
+    present(snapshot,true)
+    if (snapshot.revision || queue().length) schedule(0)
+    else await sync()
   }
   async function signOut() {
     await sync()

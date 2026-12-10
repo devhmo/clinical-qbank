@@ -619,5 +619,21 @@ const additionalBanks = (() => {
       if (current()) page('Other collections','<p role="alert">Could not open bank storage or load the bank. Reload this page to try again.</p>',back('banks','Other collections'))
     }
   }
-  return { render: renderBanks, loadQuestions, owns, validRef, validQuestionId, searchItems, readerLinks }
+  async function accountIndexes() {
+    return Promise.all((await catalog()).map(async entry => {
+      const id = 'published-' + entry.id
+      if (!entry.questionIndex) {
+        const bank = await loadBank(id)
+        return [refKey(id),(await publishedQuestions(bank)).map(row => String(row.id))]
+      }
+      const groups = await fetchBankJson(entry.questionIndex,'Could not load the collection index.')
+      const ids = entry.topics.flatMap(topic => {
+        const group = groups[topic.id]
+        if (!Array.isArray(group) || group.length !== topic.count) throw Error('Incomplete collection index.')
+        return group
+      })
+      return [refKey(id),ids]
+    }))
+  }
+  return { accountIndexes, render: renderBanks, loadQuestions, owns, validRef, validQuestionId, searchItems, readerLinks }
 })()

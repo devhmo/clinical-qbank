@@ -236,7 +236,7 @@ function questionEditor(q, section = '') {
     '<form id="question-editor" data-qid="' + esc(q.id) + '" data-section="' + esc(section) +
     '"><label for="question-text">Describe the issue</label>' +
     '<textarea id="question-text" name="text" rows="6" maxlength="4000" required></textarea>' +
-    '<p class="hint">Saved on this device. Export your feedback from My data to share it.</p>' +
+    '<p class="hint">Export saved feedback from My data.</p>' +
     '<div class="modal-actions"><button type="button" class="btn" data-act="close">Cancel</button>' +
     '<button class="btn primary" type="submit">Save feedback</button></div></form>')
   $('question-text').focus()
@@ -250,7 +250,7 @@ function saveQuestionEditor(form) {
   if (!save({ ...db, feedback })) return
   db.feedback = feedback
   dialog.close()
-  notice('Feedback saved on this device')
+  notice('Feedback saved')
 }
 
 function validQuestionEntry(entry) {

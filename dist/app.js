@@ -28,18 +28,21 @@ const blank = () => ({
   readerScale: 100,
   layout: 'grid',
 })
+let accountBoot = Boolean(accountApi.session())
 let db
 try {
-  db = { ...blank(), ...JSON.parse(localStorage.getItem(key) || '{}') }
+  db = accountBoot ? blank() : { ...blank(), ...JSON.parse(localStorage.getItem(key) || '{}') }
 } catch {
   db = blank()
 }
 function save(state = db) {
   try {
-    localStorage.setItem(key, JSON.stringify(state))
+    if (accountBoot) return false
+    if (accountSync.active) accountSync.save(state)
+    else localStorage.setItem(key, JSON.stringify(state))
     return true
-  } catch {
-    notice('Browser storage is full. Export your progress from My data.')
+  } catch (error) {
+    notice(error.name === 'QuotaExceededError' ? 'Device storage is full. Export a backup from My data.' : 'Could not save this change. '+error.message)
     return false
   }
 }
@@ -373,6 +376,7 @@ function dashboard() {
         <h1>Question bank</h1>
         <a class="btn desk-create" href="#custom">${icon('plus')}Create a test</a>
       </header>
+      ${!accountApi.session() ? '<div class="record-row"><div><strong>Study across devices</strong><p>Sign in to save your progress to your account.</p></div><a class="btn" href="#data">Account</a></div>' : ''}
       ${recent ? '<section class="desk-resume"><h2>Continue studying</h2>' + sessionRow(recent) + '</section>' : ''}
       <div class="desk-columns">
         <section class="desk-practice">
@@ -860,8 +864,7 @@ function dataPage() {
   const feedback = db.feedback.length ? recordSection('Question feedback',
     recordRow('Saved feedback', `${fmt(db.feedback.length)} feedback entries on this device.`,
       button('Export feedback', 'export-feedback', '', 'download'))) : ''
-  recordPage('My data', recordSection('Study backup',
-    '<p class="record-caption">Your progress is stored in this browser.</p>' + backup) + feedback +
+  recordPage('My data', accountSection() + recordSection('Study backup', backup) + feedback +
     recordSection('Question source', '<p class="record-caption">Dr. Reason AMBOSS Combined question collection. Tests are cached on this device when browser storage is available.</p>'))
 }
 let storePromise
@@ -1816,6 +1819,7 @@ async function openSingle(t, n) {
   }
 }
 function render() {
+  if (accountBoot) return
   closeDropdown()
   const version = ++routeVersion
   closeMenu()
@@ -1866,6 +1870,11 @@ function render() {
 function action(type) {
   const a = currentA()
   switch (type) {
+    case 'account-sign-in': return accountDialog(false)
+    case 'account-register': return accountDialog(true)
+    case 'account-sync': return accountSync.sync().then(ok => { if (!ok) notice(accountSync.status()) })
+    case 'account-versions': return accountSync.exportVersions()
+    case 'account-sign-out': return accountSync.signOut().catch(error => notice(error.message))
     case 'exit-reader':
       if (dialog.open) dialog.close()
       return go(a?.collection ? collectionReturn(a) : 'dashboard')
@@ -2447,8 +2456,20 @@ document.querySelector('.skip').addEventListener('click', (e) => {
   e.preventDefault()
   content.focus()
 })
+function applyAccountView(state, redraw) {
+  db = state
+  if (activeStudyClock) {
+    const a = currentA()
+    if (a?.id === activeStudyClock.attempt.id && !a.pausedAt && !a.finished) activeStudyClock.attempt = a
+    else activeStudyClock = null
+  }
+  if (redraw && !accountBoot) {
+    if (route() === 'custom' && $('builder')) pickSummary()
+    else render()
+  }
+}
 window.addEventListener('storage', (event) => {
-  if (event.key !== key || !event.newValue || !topics.length) return
+  if (accountApi.session() || event.key !== key || !event.newValue || !topics.length) return
   try {
     db = validBackup({
       app: 'clinical-qbank',
@@ -2515,9 +2536,17 @@ async function init() {
     const [catalog, groups, taxonomy, categoryData, libraryData] = await Promise.all(files.map((file) => file.json()))
     indexCatalog(catalog, groups, taxonomy, categoryData)
     indexLibrary(libraryData)
+    const openingAccount = accountBoot
+    await accountSync.init(topics, additionalBanks.accountIndexes)
+    accountBoot = false
     expire()
-    if (route().split('/')[0] !== 'banks') render()
+    if (openingAccount || route().split('/')[0] !== 'banks') render()
   } catch (e) {
+    if (accountBoot) {
+      content.innerHTML = '<section class="panel"><h2>Could not open your account</h2><p>Reconnect and reload to try again.</p><button class="btn" id="account-reload">Reload</button></section>'
+      $('account-reload').onclick = () => location.reload()
+      return
+    }
     if (route().split('/')[0] === 'banks') return
     content.innerHTML = empty(
       'Catalog unavailable',
