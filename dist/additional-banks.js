@@ -55,7 +55,7 @@ const additionalBanks = (() => {
   }
 
   function loadBank(id) {
-    if (!id.startsWith('published-')) return read('banks', id)
+    if (!id.startsWith('published-')) return accountApi.session() ? undefined : read('banks', id)
     return cachedRequest(publishedBanks, id, async () => {
       const key = id.slice('published-'.length)
       if (!/^[a-z0-9_-]+$/.test(key)) return
@@ -432,7 +432,7 @@ const additionalBanks = (() => {
       }
     }
     const history = ongoing.length ? recordSection('In progress', ongoing.map(sessionRow).join('')) : ''
-    const previous = sessions.length ? '' : '<div data-bank-legacy-session></div>'
+    const previous = sessions.length || accountApi.session() ? '' : '<div data-bank-legacy-session></div>'
     collectionPage(bank, 'statistics', 'Statistics', recordSection('Performance', recordFigures([
       ['Questions attempted', fmt(answered.size)], ['Answer accuracy', graded ? Math.round(100 * correct / graded) + '%' : '—'],
       ['Completed tests', fmt(completed.length)],
@@ -585,7 +585,7 @@ const additionalBanks = (() => {
     try {
       if (id === 'new') return go('banks')
       if (!id) {
-        const [personal, published] = await Promise.all([read('banks').catch(() => []), catalog()])
+        const [personal, published] = await Promise.all([accountApi.session() ? [] : read('banks').catch(() => []), catalog()])
         if (!current()) return
         const rows = list => list.map(b => recordRow(b.name, [b.subject,b.source,b.count && fmt(b.count) + ' questions'].filter(Boolean).join(' · '), link('banks/' + b.id,'Open collection'))).join('')
         page('Other collections', (published.length ? recordSection('Published collections', rows(published.map(b => ({...b,id:'published-'+b.id})))) : '') +
@@ -598,7 +598,7 @@ const additionalBanks = (() => {
       if (view === 'practice') {
         const attempt = attemptFor(id)
         if (attempt) return openAttempt(attempt, true)
-        const session = await read('sessions', id)
+        const session = accountApi.session() ? null : await read('sessions', id)
         if (!current()) return
         if (!session) return go('banks/' + id)
         return await resumeLegacy(bank, session, version)
