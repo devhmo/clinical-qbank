@@ -62,5 +62,12 @@ jobs:
           const gate = await fetch(new URL('/api/study-file?file=catalog.json',origin),{redirect:'manual'})
           assert.equal(gate.status,401,'Question delivery requires authorization')
           assert.match(gate.headers.get('cache-control'),/no-store/)
+          // These URLs served study material before the private release.
+          const historic = await fetch('https://clinical-qbank-l8fkuyxeu-devhmo-1465s-projects.vercel.app/dist/catalog.json',{redirect:'manual'})
+          const location = new URL(historic.headers.get('location') || '/', historic.url)
+          const signIn = [302,303,307,308].includes(historic.status) && location.protocol === 'https:' && location.hostname === 'vercel.com'
+          assert.ok([401,403,404,410].includes(historic.status) || signIn,'Historical deployment requires sign-in or is unavailable')
+          const pages = await fetch('https://devhmo.github.io/clinical-qbank/dist/catalog.json',{redirect:'manual'})
+          assert.ok([401,403,404,410].includes(pages.status),'GitHub Pages does not publish the catalog')
           console.log('Production account flow, private study files and account RPC checked.')
           JS
