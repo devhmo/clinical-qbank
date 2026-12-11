@@ -859,8 +859,7 @@ function dataPage() {
   const feedback = db.feedback.length ? recordSection('Question feedback',
     recordRow('Saved feedback', `${fmt(db.feedback.length)} feedback entries on this device.`,
       button('Export feedback', 'export-feedback', '', 'download'))) : ''
-  recordPage('My data', accountSection() + recordSection('Study backup', backup) + feedback +
-    recordSection('Question source', '<p class="record-caption">Dr. Reason AMBOSS Combined question collection. Questions are available to approved accounts.</p>'))
+  recordPage('My data', accountSection() + recordSection('Study backup', backup) + feedback)
 }
 async function loadTest(id) {
   if (!additionalBanks.owns(id) && !byID.has(id)) throw Error('Unknown test.')
