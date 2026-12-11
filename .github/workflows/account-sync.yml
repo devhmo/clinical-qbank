@@ -1,10 +1,10 @@
 name: Check account sync
 on:
   push:
-    branches: [main, feature/account-progress-sync]
-    paths: ['.github/workflows/account-sync.yml', 'dist/account*.js', 'dist/app.js', 'dist/additional-banks.js', 'tests/account-sync.cjs']
+    branches: [main, feature/account-progress-sync, security/private-study]
+    paths: ['.github/workflows/account-sync.yml', 'dist/account*.js', 'dist/app.js', 'dist/additional-banks.js', 'tests/account-sync.cjs', 'tests/serve-private-site.cjs', 'api/study-file.js', 'vercel.json', 'scripts/build-private-site.cjs', 'scripts/check-tracked-secrets.py']
   pull_request:
-    paths: ['dist/account*.js', 'dist/app.js', 'dist/additional-banks.js', 'tests/account-sync.cjs']
+    paths: ['dist/account*.js', 'dist/app.js', 'dist/additional-banks.js', 'tests/account-sync.cjs', 'tests/serve-private-site.cjs', 'api/study-file.js', 'vercel.json', 'scripts/build-private-site.cjs', 'scripts/check-tracked-secrets.py']
 permissions:
   contents: read
 jobs:
@@ -13,6 +13,11 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check tracked history for credential material
+        run: python3 scripts/check-tracked-secrets.py
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -22,7 +27,8 @@ jobs:
           "$RUNNER_TEMP/account-test/node_modules/.bin/playwright" install --with-deps chromium
       - name: Exercise phone and tablet study flows
         run: |
-          python3 -m http.server 4173 --bind 127.0.0.1 >"$RUNNER_TEMP/casequire-server.log" 2>&1 &
+          node scripts/build-private-site.cjs
+          node tests/serve-private-site.cjs >"$RUNNER_TEMP/casequire-server.log" 2>&1 &
           for i in {1..20}; do curl -fsS http://127.0.0.1:4173/dist/ >/dev/null && break; sleep 1; done
           NODE_PATH="$RUNNER_TEMP/account-test/node_modules" node tests/account-sync.cjs
       - name: Check production account entry point and Supabase Auth
@@ -50,5 +56,11 @@ jobs:
           const privateData = await fetch(project+'/rest/v1/rpc/casequire_changes',{method:'POST',
             headers:{...headers,'Content-Type':'application/json'},body:'{"after_revision":0}'})
           assert.ok([401,403].includes(privateData.status),'Anonymous browser cannot read account records')
-          console.log('Production page, client assets, Auth and private RPC checked.')
+          for (const path of ['catalog.json','banks/catalog.json','tests/abdominal_aortic_aneurysm.json.gz']) {
+            assert.equal((await fetch(origin+path,{redirect:'manual'})).status,404,'Question files are excluded from public output')
+          }
+          const gate = await fetch(new URL('/api/study-file?file=catalog.json',origin),{redirect:'manual'})
+          assert.equal(gate.status,401,'Question delivery requires authorization')
+          assert.match(gate.headers.get('cache-control'),/no-store/)
+          console.log('Production account flow, private study files and account RPC checked.')
           JS

@@ -872,28 +872,25 @@ async function loadTest(id) {
       cache.set(id, data)
       return data
     }
-    let data
-    {
-      const response = await accountApi.studyFile('tests/' + id + '.json.gz')
-      if (!response.ok)
-        throw Error('This site could not load the test (HTTP ' + response.status + ').')
-      // A host can serve the gzip file directly or apply its own HTTP compression.
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      const body = new Response(bytes)
-      const json = bytes[0] === 0x1f && bytes[1] === 0x8b
-        ? new Response(body.body.pipeThrough(new DecompressionStream('gzip')))
-        : body
-      data = await json.json()
-      if (!Array.isArray(data.questions) || !data.questions.length)
-        throw Error('The test file contains no questions.')
-      if (
-        data.questions.length !== byID.get(id).count ||
-        data.questions.some((q, i) => String(q.id) !== byID.get(id).ids[i])
+    const response = await accountApi.studyFile('tests/' + id + '.json.gz')
+    if (!response.ok)
+      throw Error('This site could not load the test (HTTP ' + response.status + ').')
+    // A host can serve the gzip file directly or apply its own HTTP compression.
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    const body = new Response(bytes)
+    const json = bytes[0] === 0x1f && bytes[1] === 0x8b
+      ? new Response(body.body.pipeThrough(new DecompressionStream('gzip')))
+      : body
+    const data = await json.json()
+    if (!Array.isArray(data.questions) || !data.questions.length)
+      throw Error('The test file contains no questions.')
+    if (
+      data.questions.length !== byID.get(id).count ||
+      data.questions.some((q, i) => String(q.id) !== byID.get(id).ids[i])
+    )
+      throw Error(
+        'This test file does not match the question index.',
       )
-        throw Error(
-          'This test file does not match the question index.',
-        )
-    }
     cache.set(id, data)
     return data
   })()
@@ -1782,7 +1779,7 @@ function showAccessPage(message = '') {
   $('workspace-nav').replaceChildren()
   content.innerHTML = '<section class="record-page"><header class="desk-head"><h1>Casequire</h1></header>'+
     recordRow('Private question bank', message || 'Sign in to study and sync your progress.',
-      button('Sign in','account-sign-in','primary')+(accountApi.session() ? button('Retry','account-reload') : button('Create account','account-register')))+'</section>'
+      button('Sign in','account-sign-in','primary')+(accountApi.session() ? button('Retry','account-reload')+button('Switch account','account-switch') : button('Create account','account-register')))+'</section>'
 }
 function render() {
   if (accountBoot) return
@@ -1838,6 +1835,7 @@ function action(type) {
   switch (type) {
     case 'account-sign-in': return accountDialog(false)
     case 'account-reload': return location.reload()
+    case 'account-switch': return accountApi.signOut(accountApi.session().id).then(() => location.reload()).catch(err => notice(err.message))
     case 'account-register': return accountDialog(true)
     case 'account-sync': return accountSync.sync().then(ok => { if (!ok) { dataPage(); notice(accountSync.status()) } })
     case 'account-versions': return accountSync.exportVersions()
@@ -2465,6 +2463,9 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 window.addEventListener('pagehide', () => stopStudyClock())
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload()
+})
 setInterval(tick, 1000)
 async function init() {
   document

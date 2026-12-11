@@ -174,8 +174,18 @@ const accountSync = (() => {
   async function signOut() {
     await sync()
     if (queue().length) throw Error('Sync pending changes before signing out.')
+    clearTimeout(timer)
     await accountApi.signOut(owner)
-    location.reload()
+    try {
+      const db = await database
+      if (db) await new Promise((resolve,reject) => {
+        const tx = db.transaction(['accounts','media'],'readwrite')
+        tx.objectStore('accounts').delete(owner)
+        tx.objectStore('media').delete(IDBKeyRange.bound(owner+':',owner+':\uffff'))
+        tx.oncomplete = resolve
+        tx.onabort = tx.onerror = () => reject(tx.error)
+      })
+    } finally { location.reload() }
   }
   function exportVersions() {
     const versions = conflicts.map(([key,raw]) => ({q:refs.noteId(JSON.parse(key)[2]),...JSON.parse(raw)}))
