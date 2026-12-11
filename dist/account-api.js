@@ -56,6 +56,22 @@ const accountApi = (() => {
       return request(path,options,await getToken(owner,token))
     }
   }
+  async function studyFile(file) {
+    const owner = session()?.id
+    if (!owner) throw Error('Sign in to open questions.')
+    const url = '/api/study-file?file='+encodeURIComponent(file)
+    const get = token => fetch(url,{headers:{Authorization:'Bearer '+token},cache:'no-store',
+      redirect:'error',signal:AbortSignal.timeout(30000)})
+    const token = await getToken(owner)
+    let response = await get(token)
+    if (response.status === 401) response = await get(await getToken(owner,token))
+    if (!response.ok) {
+      const err = Error('Could not load private study content.')
+      err.status = response.status
+      throw err
+    }
+    return response
+  }
   async function rpc(owner,name,body) {
     const res = await signed(owner,'/rest/v1/rpc/'+name,{method:'POST',body:JSON.stringify(body)})
     if (name === 'casequire_changes') return res.json()
@@ -65,5 +81,5 @@ const accountApi = (() => {
     catch (e) { if (![400,401,403].includes(e.status)) throw e }
     localStorage.removeItem(authKey)
   }
-  return {authKey,session,sign,signed,rpc,signOut}
+  return {authKey,session,sign,signed,rpc,signOut,studyFile}
 })()

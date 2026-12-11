@@ -29,18 +29,12 @@ const blank = () => ({
   layout: 'grid',
 })
 if (/^#(?:access_token|error|error_code)=/.test(location.hash)) history.replaceState(null,'',location.pathname+'#data')
-let accountBoot = Boolean(accountApi.session())
-let db
-try {
-  db = accountBoot ? blank() : { ...blank(), ...JSON.parse(localStorage.getItem(key) || '{}') }
-} catch {
-  db = blank()
-}
+let accountBoot = true
+let db = blank()
 function save(state = db) {
   try {
-    if (accountBoot) return false
-    if (accountSync.active) accountSync.save(state)
-    else localStorage.setItem(key, JSON.stringify(state))
+    if (accountBoot || !accountSync.active) return false
+    accountSync.save(state)
     return true
   } catch (error) {
     notice(error.name === 'QuotaExceededError' ? 'Device storage is full. Export a backup from My data.' : 'Could not save this change. '+error.message)
@@ -866,43 +860,8 @@ function dataPage() {
     recordRow('Saved feedback', `${fmt(db.feedback.length)} feedback entries on this device.`,
       button('Export feedback', 'export-feedback', '', 'download'))) : ''
   recordPage('My data', accountSection() + recordSection('Study backup', backup) + feedback +
-    recordSection('Question source', '<p class="record-caption">Dr. Reason AMBOSS Combined question collection. Tests are cached on this device when browser storage is available.</p>'))
+    recordSection('Question source', '<p class="record-caption">Dr. Reason AMBOSS Combined question collection. Questions are available to approved accounts.</p>'))
 }
-let storePromise
-function dataStore() {
-  if (!storePromise)
-    storePromise = new Promise((resolve) => {
-      try {
-        const req = indexedDB.open('clinical-qbank-test-cache', 1)
-        req.onupgradeneeded = () => req.result.createObjectStore('tests')
-        req.onsuccess = () => resolve(req.result)
-        req.onerror = () => resolve(null)
-        req.onblocked = () => resolve(null)
-      } catch {
-        resolve(null)
-      }
-    })
-  return storePromise
-}
-async function cachedTest(id, payload) {
-  const storage = await dataStore()
-  if (!storage) return null
-  return new Promise((resolve) => {
-    try {
-      const tx = storage.transaction(
-          'tests',
-          payload ? 'readwrite' : 'readonly',
-        ),
-        objects = tx.objectStore('tests'),
-        req = payload ? objects.put(payload, id) : objects.get(id)
-      tx.oncomplete = () => resolve(req.result)
-      tx.onerror = tx.onabort = () => resolve(null)
-    } catch {
-      resolve(null)
-    }
-  })
-}
-const revision = 'bundled-2207a2ae:'
 async function loadTest(id) {
   if (!additionalBanks.owns(id) && !byID.has(id)) throw Error('Unknown test.')
   if (cache.has(id)) return cache.get(id)
@@ -913,11 +872,9 @@ async function loadTest(id) {
       cache.set(id, data)
       return data
     }
-    let data = await cachedTest(revision + id)
-    if (!data) {
-      const response = await fetch('tests/' + encodeURIComponent(id) + '.json.gz', {
-        signal: AbortSignal.timeout(30000),
-      })
+    let data
+    {
+      const response = await accountApi.studyFile('tests/' + id + '.json.gz')
       if (!response.ok)
         throw Error('This site could not load the test (HTTP ' + response.status + ').')
       // A host can serve the gzip file directly or apply its own HTTP compression.
@@ -936,7 +893,6 @@ async function loadTest(id) {
         throw Error(
           'This test file does not match the question index.',
         )
-      await cachedTest(revision + id, data)
     }
     cache.set(id, data)
     return data
@@ -1819,6 +1775,15 @@ async function openSingle(t, n) {
     sourceError(e)
   }
 }
+function showAccessPage(message = '') {
+  document.body.classList.remove('reading-session')
+  document.title = 'Account · Casequire'
+  $('crumb').textContent = 'Account'
+  $('workspace-nav').replaceChildren()
+  content.innerHTML = '<section class="record-page"><header class="desk-head"><h1>Casequire</h1></header>'+
+    recordRow('Private question bank', message || 'Sign in to study and sync your progress.',
+      button('Sign in','account-sign-in','primary')+(accountApi.session() ? button('Retry','account-reload') : button('Create account','account-register')))+'</section>'
+}
 function render() {
   if (accountBoot) return
   closeDropdown()
@@ -1872,6 +1837,7 @@ function action(type) {
   const a = currentA()
   switch (type) {
     case 'account-sign-in': return accountDialog(false)
+    case 'account-reload': return location.reload()
     case 'account-register': return accountDialog(true)
     case 'account-sync': return accountSync.sync().then(ok => { if (!ok) { dataPage(); notice(accountSync.status()) } })
     case 'account-versions': return accountSync.exportVersions()
@@ -2469,29 +2435,6 @@ function applyAccountView(state, redraw) {
     else render()
   }
 }
-window.addEventListener('storage', (event) => {
-  if (accountApi.session() || event.key !== key || !event.newValue || !topics.length) return
-  try {
-    db = validBackup({
-      app: 'clinical-qbank',
-      version: 1,
-      data: JSON.parse(event.newValue),
-    })
-    if (activeStudyClock) {
-      const synced = currentA()
-      if (synced?.id === activeStudyClock.attempt.id && !synced.pausedAt && !synced.finished)
-        activeStudyClock.attempt = synced
-      else activeStudyClock = null
-    }
-    expire()
-    if (!dialog.open && !$('question-notes')?.querySelector('form')) {
-      if (route() === 'custom' && $('builder')) {
-        theme()
-        pickSummary()
-      } else render()
-    }
-  } catch {}
-})
 $('scrim').addEventListener('click', () => closeMenu(true))
 dialog.addEventListener('click', (e) => {
   if (e.target === dialog && !dialog.classList.contains('study-pause')) dialog.close()
@@ -2528,10 +2471,12 @@ async function init() {
     .querySelectorAll('i[data-icon]')
     .forEach((el) => (el.innerHTML = icon(el.dataset.icon)))
   theme()
-  if (route().split('/')[0] === 'banks') render()
+  // Older versions stored question files in a shared browser cache.
+  try { indexedDB.deleteDatabase('clinical-qbank-test-cache') } catch {}
+  if (!accountApi.session()) return showAccessPage()
   try {
     const files = await Promise.all(
-      ['catalog.json', 'subjects.json', 'taxonomy.json', 'categories.json', 'library.json'].map((name) => fetch(name)),
+      ['catalog.json', 'subjects.json', 'taxonomy.json', 'categories.json', 'library.json'].map((name) => accountApi.studyFile(name)),
     )
     if (files.some((file) => !file.ok)) throw Error()
     const [catalog, groups, taxonomy, categoryData, libraryData] = await Promise.all(files.map((file) => file.json()))
@@ -2543,17 +2488,8 @@ async function init() {
     expire()
     if (openingAccount || route().split('/')[0] !== 'banks') render()
   } catch (e) {
-    if (accountBoot) {
-      content.innerHTML = '<section class="panel"><h2>Could not open your account</h2><p>Reconnect and reload to try again.</p><button class="btn" id="account-reload">Reload</button></section>'
-      $('account-reload').onclick = () => location.reload()
-      return
-    }
-    if (route().split('/')[0] === 'banks') return
-    content.innerHTML = empty(
-      'Catalog unavailable',
-      'Reload this page to try loading the catalog again.',
-      'book',
-    )
+    accountBoot = true
+    showAccessPage([400,401,403].includes(e.status) ? 'Sign in with your approved account to continue.' : 'Could not load the bank. Reconnect and retry.')
   }
 }
 function indexCatalog(catalog, groups, taxonomy, categoryData) {

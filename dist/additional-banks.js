@@ -35,7 +35,7 @@ const additionalBanks = (() => {
   const practiceIndexes = new Map()
 
   async function fetchBankJson(path, error) {
-    const response = await fetch('banks/' + path)
+    const response = await accountApi.studyFile('banks/' + path)
     if (!response.ok) throw Error(error)
     return response.json()
   }
@@ -92,7 +92,7 @@ const additionalBanks = (() => {
 
   async function publishedQuestions(bank) {
     const groups = await Promise.all(bank.topics.map(async entry => {
-      const response = await fetch('banks/' + bank.key + '/' + entry.id + '.json')
+      const response = await accountApi.studyFile('banks/' + bank.key + '/' + entry.id + '.json')
       if (!response.ok) throw Error('Could not load ' + entry.title + '. Try again.')
       const rows = await response.json()
       if (!Array.isArray(rows) || rows.length !== entry.count)

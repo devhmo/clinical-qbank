@@ -1,5 +1,39 @@
 {
   "redirects": [
-    { "source": "/", "destination": "/dist/", "permanent": false }
+    {
+      "source": "/",
+      "destination": "/dist/",
+      "permanent": false
+    }
+  ],
+  "outputDirectory": "site-output",
+  "buildCommand": "node scripts/build-private-site.cjs",
+  "functions": {
+    "api/study-file.js": {
+      "includeFiles": "dist/{*.json,tests/**,banks/**}"
+    }
+  },
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https://ehgohuvjokpaetjvmjpk.supabase.co; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        }
+      ]
+    }
   ]
 }
