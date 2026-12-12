@@ -89,10 +89,10 @@ function libraryEntries(folders, ids, current) {
   return '<ul class="library-entries">' +
     folders.map((folder) =>
       '<li>' + (librarySelecting ? topicSelectionControl('folder', folder.path, folder.title) : '') +
-      '<a class="library-entry" href="' + libraryURL(folder) + '">' +
-      '<span class="library-entry-type">' + icon('layers') + '</span><strong>' +
+      '<a class="library-entry folder-entry" href="' + libraryURL(folder) + '">' +
+      '<span class="library-entry-type">' + icon('folder') + '</span><strong>' +
       esc(folder.title) + '</strong><small>' + fmt(folder.topicIds.length) +
-      (folder.topicIds.length === 1 ? ' topic' : ' topics') + '</small></a></li>',
+      (folder.topicIds.length === 1 ? ' topic' : ' topics') + '</small>' + icon('right') + '</a></li>',
     ).join('') +
     ids.map((id) => {
       const count = byID.get(id).refs.length
@@ -140,7 +140,7 @@ function renderLibrary(path) {
     '" placeholder="' + (path ? 'Search this folder' : 'Find a topic or folder') + '" value="' +
     esc(librarySearch) + '"></label></div><div class="library-browser">' +
     '<button class="btn library-tree-trigger" type="button" aria-controls="library-tree" aria-expanded="false">' +
-    icon('layers') + 'Folder navigation' + icon('chevron') + '</button>' +
+    icon('folder') + 'Folder navigation' + icon('chevron') + '</button>' +
     '<nav id="library-tree" class="library-tree" aria-label="Library folders"><ul>' +
     libraryRoot.children.map((entry) => libraryTree(entry, folder)).join('') +
     '</ul></nav><section class="library-list" aria-labelledby="library-folder-title">' +
@@ -155,14 +155,18 @@ function renderLibrary(path) {
     '<div class="library-practice-actions">' +
     '<button type="button" class="btn" data-act="select-library" aria-pressed="' + librarySelecting + '">Select for practice</button>' +
     (folder.path && !librarySelecting ? button('Practice this folder', 'practice-library') : '') +
-    '</div></div><div class="library-selection-bar" id="library-selection-bar" hidden>' +
-    '<span id="library-selection-count" role="status"></span>' +
-    button('Clear selection', 'clear-library-selection', 'plain') +
-    button('Set up practice', 'practice-selection', 'primary') + '</div>' +
+    '</div></div>' +
     (folder.path && librarySelecting
       ? '<div class="library-select-current">' + topicSelectionControl('folder', folder.path, folder.title, 'Select entire folder') + '</div>'
       : '') +
-    '<div id="library-results" aria-live="polite"></div></section></div></div>'
+    '<div id="library-results" aria-live="polite"></div>' +
+    '<div class="library-selection-bar" id="library-selection-bar" hidden>' +
+    '<span id="library-selection-count" role="status"></span>' +
+    button('Clear selection', 'clear-library-selection', 'plain') +
+    button('Set up practice', 'practice-selection', 'primary') + '</div>' +
+    '</section></div><dialog class="library-sheet" aria-label="Folder navigation">' +
+    '<header><strong>Folder navigation</strong><button type="button" class="icon-button" aria-label="Close folders">' +
+    icon('x') + '</button></header></dialog></div>'
   $('library-results').addEventListener('click', blurLibrarySearch)
   content.querySelector('.library-breadcrumbs').addEventListener('click', blurLibrarySearch)
   $('library-tree').addEventListener('click', blurLibrarySearch)
@@ -171,10 +175,27 @@ function renderLibrary(path) {
     renderLibraryEntries(folder)
   })
   const trigger = content.querySelector('.library-tree-trigger')
+  const tree = $('library-tree')
+  const sheet = content.querySelector('.library-sheet')
+  const mobile = matchMedia('(max-width: 800px)')
+  const onResize = () => { if (!mobile.matches) sheet.close() }
+  const onNavigate = () => sheet.close()
   trigger.addEventListener('click', () => {
-    const open = trigger.getAttribute('aria-expanded') !== 'true'
-    trigger.setAttribute('aria-expanded', open)
-    $('library-tree').classList.toggle('mobile-open', open)
+    sheet.append(tree)
+    trigger.setAttribute('aria-expanded', 'true')
+    sheet.showModal()
+    mobile.addEventListener('change', onResize, { once: true })
+    window.addEventListener('hashchange', onNavigate, { once: true })
+  })
+  sheet.addEventListener('close', () => {
+    window.removeEventListener('hashchange', onNavigate)
+    mobile.removeEventListener('change', onResize)
+    trigger.after(tree)
+    trigger.setAttribute('aria-expanded', 'false')
+  })
+  sheet.addEventListener('keydown', event => event.stopPropagation())
+  sheet.addEventListener('click', event => {
+    if (event.target === sheet || event.target.closest('header button, a[href]')) sheet.close()
   })
   content.querySelector('.library-tree').addEventListener('click', (event) => {
     const toggle = event.target.closest('[data-library-toggle]')

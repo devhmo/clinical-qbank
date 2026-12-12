@@ -5,7 +5,11 @@ const accountSync = (() => {
   let message = '', conflicts = [], journalTime = 0
   const prefix = () => 'casequire-pending:'+owner+':'
   const status = () => message || (lastSync ? 'Synced at '+new Date(lastSync).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : 'Preparing sync…')
+  const lastSyncKey = () => 'casequire-last-sync:' + owner
+  const lastSyncLabel = () => lastSync ? new Date(lastSync).toLocaleString() : 'No successful sync recorded'
   function notify() {
+    const last = $('account-last-sync')
+    if (last) last.textContent = lastSyncLabel()
     const el = $('account-sync-status')
     if (el) el.textContent = status()
   }
@@ -145,6 +149,7 @@ const accountSync = (() => {
     if (snapshot.revision !== start) await cache('accounts',owner,snapshot)
     sent.forEach(key => localStorage.removeItem(key))
     lastSync = Date.now()
+    try { localStorage.setItem(lastSyncKey(), String(lastSync)) } catch {}
     message = queue().length ? 'Saved on this device · sync pending' : ''
     present(snapshot,false)
   }
@@ -165,6 +170,7 @@ const accountSync = (() => {
   async function init(topics,getCollections) {
     owner = accountApi.session()?.id
     if (!owner) return
+    lastSync = Number(localStorage.getItem(lastSyncKey())) || 0
     refs = accountReferences(topics,await getCollections())
     const snapshot = await base()
     present(snapshot,true)
@@ -176,6 +182,7 @@ const accountSync = (() => {
     if (queue().length) throw Error('Sync pending changes before signing out.')
     clearTimeout(timer)
     await accountApi.signOut(owner)
+    localStorage.removeItem(lastSyncKey())
     try {
       const db = await database
       if (db) await new Promise((resolve,reject) => {
@@ -197,5 +204,5 @@ const accountSync = (() => {
     if (e.key === accountApi.authKey && JSON.parse(e.oldValue || 'null')?.id !== accountApi.session()?.id) location.reload()
     else if (owner && e.key?.startsWith(prefix()) && e.newValue) schedule(80)
   })
-  return {init,save,sync,signOut,status,exportVersions,get active(){return !!owner},get conflictCount(){return conflicts.length}}
+  return {init,save,sync,signOut,status,lastSyncLabel,exportVersions,get active(){return !!owner},get conflictCount(){return conflicts.length}}
 })()

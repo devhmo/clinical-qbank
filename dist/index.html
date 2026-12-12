@@ -10,8 +10,8 @@
       content="Casequire is a clinical question bank for subject-based practice, custom tests and answer review."
     />
     <link rel="icon" href="assets/mark.svg?v=casequire" type="image/svg+xml" />
-    <link rel="stylesheet" href="style.css?v=dropdowns" />
-    <link rel="stylesheet" href="library.css?v=multiselect" />
+    <link rel="stylesheet" href="style.css?v=shell-2" />
+    <link rel="stylesheet" href="library.css?v=entry-type-2" />
     <link rel="stylesheet" href="session.css?v=collection-reader" />
     <script defer src="account-api.js?v=private-bank-1"></script>
     <script defer src="account-records.js?v=1"></script>
@@ -27,21 +27,25 @@
     <script defer src="dropdowns.js?v=1"></script>
     <link rel="stylesheet" href="additional-banks.css?v=explanation-layout">
     <script defer src="additional-banks.js?v=private-bank-1"></script>
-    <script defer src="app.js?v=private-bank-2"></script>
+    <script defer src="app.js?v=shell-2"></script>
   </head>
   <body>
     <a href="#content" class="skip">Skip to content</a>
     <div class="scrim" id="scrim" hidden></div>
-    <aside id="sidebar">
-      <a class="brand" href="#dashboard" aria-label="Casequire dashboard">
+    <aside id="sidebar" aria-label="Workspace navigation">
+      <a class="brand" href="#dashboard" aria-label="Casequire dashboard" title="Casequire dashboard">
         <img src="assets/mark.svg?v=casequire" alt="" /><span>Casequire</span>
       </a>
       <button type="button" id="close-nav" class="icon-button mobile" data-act="close-nav" aria-label="Close navigation"><i data-icon="x"></i></button>
       <nav id="workspace-nav" aria-label="Main navigation"></nav>
       <div class="side-foot">
         <div class="side-rule"></div>
-        <button class="nav-btn" data-act="settings">
-          <i data-icon="settings"></i>Display settings
+        <div class="sync-chip" id="sidebar-account">
+          <span class="sync-initial" aria-hidden="true">–</span>
+          <span class="sync-copy"><strong>Account</strong><small>Signed out</small></span>
+        </div>
+        <button class="nav-btn" data-act="settings" title="Display settings" aria-label="Display settings">
+          <i data-icon="settings"></i><span>Display settings</span>
         </button>
       </div>
     </aside>
@@ -57,12 +61,11 @@
           >
             <i data-icon="menu"></i></button
           ><button type="button" id="sidebar-toggle" class="icon-button desktop" aria-controls="sidebar" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar"><i data-icon="panel"></i></button
-          ><span class="desktop">Workspace</span
-          ><span class="slash desktop">/</span><b id="crumb">Dashboard</b><a class="compact-brand" href="#dashboard">Casequire</a>
+          ><b id="crumb">Dashboard</b><a class="compact-brand" href="#dashboard">Casequire</a>
         </div>
         <div class="toolbar">
           <button class="search-launch" data-act="search" aria-label="Search question bank">
-            <i data-icon="search"></i><span>Search bank...</span
+            <i data-icon="search"></i><span>Search bank</span
             ><kbd>Ctrl K</kbd></button
           ><span class="tool-divider"></span
           ><button

@@ -213,22 +213,33 @@ const navigationGroups = [
     ['library', 'Library', 'book'],
     ['bookmarks', 'Bookmarks', 'bookmark'],
     ['data', 'My data', 'database'],
-    ['banks', 'Other collections', 'layers'],
+    ['banks', 'Collections', 'layers'],
   ]],
 ]
 function navigationLinks(current = '') {
   return navigationGroups.map(([group, links]) =>
-    '<div class="nav-group"><p class="nav-label">' + group + '</p>' +
+    '<div class="nav-group" role="group" aria-label="' + group + '"><p class="nav-label">' + group + '</p>' +
     links.map(([path, label, symbol]) => '<a class="nav-btn' + (current === path ? ' sel' : '') +
-      '" href="#' + path + '"' + (current === path ? ' aria-current="page"' : '') + '>' +
-      icon(symbol) + label + '</a>').join('') + '</div>'
+      '" href="#' + path + '" title="' + label + '" aria-label="' + label + '"' + (current === path ? ' aria-current="page"' : '') + '>' +
+      icon(symbol) + '<span>' + label + '</span></a>').join('') + '</div>'
   ).join('')
 }
 function nav() {
   $('workspace-nav').innerHTML = navigationLinks(route().startsWith('result/') ? 'statistics' : route().split('/')[0])
 }
+function updateSidebarAccount() {
+  const chip = $('sidebar-account')
+  const email = accountApi.session()?.email || ''
+  const status = email ? accountSync.status() : 'Signed out'
+  const description = (email || 'Account') + ' · ' + status
+  if (chip.title === description) return
+  chip.title = description
+  chip.querySelector('.sync-initial').textContent = email ? Array.from(email)[0].toUpperCase() : '–'
+  chip.querySelector('strong').textContent = email || 'Account'
+  chip.querySelector('small').textContent = status
+}
 function setPage(s) {
-  $('crumb').textContent = s
+  $('crumb').textContent = s === 'Other collections' ? 'Collections' : s
   document.title = s + ' · Casequire'
   nav()
   theme()
@@ -240,7 +251,7 @@ try { sidebarCollapsed = localStorage.getItem(sidebarKey) === 'true' } catch {}
 function syncSidebar() {
   const collapsed = !compactNav.matches && sidebarCollapsed
   document.body.classList.toggle('sidebar-collapsed', collapsed)
-  $('sidebar').inert = compactNav.matches ? !document.body.classList.contains('nav-open') : collapsed
+  $('sidebar').inert = compactNav.matches && !document.body.classList.contains('nav-open')
   const toggle = $('sidebar-toggle')
   toggle.setAttribute('aria-expanded', String(!collapsed))
   toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
@@ -254,6 +265,8 @@ $('sidebar-toggle').addEventListener('click', () => {
 syncSidebar()
 function closeMenu(restoreFocus = false) {
   const wasOpen = document.body.classList.contains('nav-open')
+  $('sidebar').removeAttribute('aria-modal')
+  $('sidebar').removeAttribute('role')
   document.body.classList.remove('nav-open')
   $('scrim').hidden = true
   syncSidebar()
@@ -302,7 +315,7 @@ const activeFor = (t) =>
 const doneFor = (t) => db.attempts.some((a) => a.finished && a.topic === t.id)
 function recordPage(title,body,back='') {
   setPage(title)
-  content.innerHTML = `<div class="record-page">${back}<header class="desk-head"><h1>${esc(title)}</h1></header>${body}</div>`
+  content.innerHTML = `<div class="record-page">${back}<header class="desk-head record-head"><h1>${esc(title)}</h1></header>${body}</div>`
 }
 function recordTabs(label,items) {
   return `<nav class="record-tabs" aria-label="${esc(label)}">${items.map(([path,title,current]) =>
@@ -316,31 +329,28 @@ function recordRow(title,detail,action) {
   return `<div class="record-row"><div><strong>${esc(title)}</strong><p>${esc(detail)}</p></div>${action}</div>`
 }
 function recordFigures(figures) {
-  return `<dl class="record-figures">${figures.map(([label,value]) =>
-    `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`
+  return `<dl class="record-figures">${figures.map(([label,value,percent]) =>
+    `<div><dt>${esc(label)}</dt><dd>${esc(value)}${Number.isFinite(percent)
+      ? `<progress aria-hidden="true" max="100" value="${percent}"></progress>` : ''}</dd></div>`
   ).join('')}</dl>`
+}
+function recordEmpty(message, path, label) {
+  return `<div class="record-empty-state"><p>${esc(message)}</p><a class="btn" href="#${esc(path)}">${esc(label)}</a></div>`
 }
 function topicCard(t) {
   const saved = db.saved.includes(t.id)
-  return (
-    '<article class="test"><button class="test-open" data-topic="' +
-    esc(t.id) +
-    '"><h3>' +
-    esc(t.title) +
-    '</h3><span class="test-meta">' +
-    fmt(t.refs.length) +
-    (t.refs.length === 1 ? ' question' : ' questions') +
-    '</span></button><button class="mark" aria-label="' +
-    (saved ? 'Remove bookmark for ' : 'Bookmark ') +
-    esc(t.title) +
-    '" aria-pressed="' +
-    saved +
-    '" data-save="' +
-    esc(t.id) +
-    '">' +
-    (saved ? 'Saved' : 'Save') +
-    '</button></article>'
-  )
+  const status = activeFor(t) ? 'In progress' : doneFor(t) ? 'Completed' : ''
+  const badge = status ? `<span class="topic-status ${status === 'Completed' ? 'complete' : 'ongoing'}">${status}</span>` : ''
+  const label = (saved ? 'Remove bookmark for ' : 'Bookmark ') + t.title
+  return `<article class="test">
+    <button class="test-open" data-topic="${esc(t.id)}">
+      <h3>${esc(t.title)}</h3>
+      <span class="test-meta">${fmt(t.refs.length)} ${t.refs.length === 1 ? 'question' : 'questions'}</span>
+      ${badge}
+    </button>
+    <button class="mark" aria-label="${esc(label)}" title="${esc(label)}"
+      aria-pressed="${saved}" data-save="${esc(t.id)}">${icon('bookmark')}</button>
+  </article>`
 }
 function sessionRow(a) {
   const n = Object.keys(a.answers).length
@@ -360,34 +370,51 @@ function sessionRow(a) {
 }
 function dashboard() {
   setPage('Dashboard')
-  const recent = active().at(-1)
-  const reviewLinks = [
-    ['bookmarks', 'Bookmarks', 'bookmark'],
-    ['statistics', 'Statistics', 'chart'],
-  ]
+  const collections = db.collectionAttempts.filter(attempt => !attempt.single)
+  const recent = active().concat(collections.filter(a => !a.finished)).sort((a, b) => b.start - a.start)[0]
+  const finished = done().concat(collections.filter(a => a.finished)).sort((a, b) => b.finished - a.finished)
+  const bookmarked = db.questions.length + db.collectionBookmarks.length
+  const firstVisit = !recent && !finished.length && !bookmarked
+  let correct = 0, graded = 0
+  for (const attempt of finished) {
+    correct += attempt.score.right
+    graded += attempt.score.right + attempt.score.wrong
+  }
+  const count = value => firstVisit ? '—' : fmt(value)
+  const figures = recordFigures([
+    ['Completed tests', count(finished.length)],
+    ['Graded answers', count(graded)],
+    ['Accuracy', graded ? Math.round(100 * correct / graded) + '%' : '—'],
+    ['Bookmarked questions', count(bookmarked)],
+  ])
+  const subjectCards = Array.from(subjects, ([id, subject]) =>
+    `<a class="desk-subject" href="#dashboard/${esc(id)}">
+      <strong>${esc(subject.title)}</strong>
+      <small>${fmt(subject.questionCount)} ${subject.questionCount === 1 ? 'question' : 'questions'}</small>
+    </a>`
+  ).join('')
   content.innerHTML = `
     <div class="study-desk">
       <header class="desk-head">
-        <h1>Question bank</h1>
+        <div><h1>Study dashboard</h1>
+          ${firstVisit ? '<p class="record-caption">Ready to begin? Create your first test to start tracking your progress.</p>' : ''}
+        </div>
         <a class="btn desk-create" href="#custom">${icon('plus')}Create a test</a>
       </header>
       ${!accountApi.session() ? '<div class="record-row"><div><strong>Study across devices</strong><p>Sign in to save your progress to your account.</p></div><a class="btn" href="#data">Account</a></div>' : ''}
-      ${recent ? '<section class="desk-resume"><h2>Continue studying</h2>' + sessionRow(recent) + '</section>' : ''}
+      ${recent ? `<section class="desk-resume"><h2>Continue studying</h2>
+        ${sessionRow(recent)}
+        <progress aria-label="Questions answered" value="${Object.keys(recent.answers).length}" max="${recent.refs.length}"></progress>
+      </section>` : ''}
+      <section class="desk-stats"><h2>Study progress</h2>${figures}</section>
+      <section><h2>Practice by subject</h2><div class="desk-subjects">${subjectCards}</div></section>
       <div class="desk-columns">
-        <section class="desk-practice">
-          <h2>Practice</h2>
-          <a class="desk-entry" href="#library">
-            ${icon('book')}<span><strong>Practice by subject</strong><small>Browse subjects, systems and topics.</small></span>
-          </a>
-          <button type="button" class="desk-entry" data-act="search">
-            ${icon('search')}<span><strong>Find a question</strong><small>Search by topic name or question ID.</small></span>
-          </button>
-        </section>
-        <section class="desk-review">
-          <h2>Review</h2>
-          ${reviewLinks.map(([path, label, symbol]) =>
-            '<a class="desk-entry" href="#' + path + '">' + icon(symbol) + label + '</a>'
-          ).join('')}
+        <section><h2>Recent results</h2>${finished.slice(0, 3).map(resultRow).join('') ||
+          '<p class="record-empty">Your results will appear here when you finish a test.</p>'}</section>
+        <section><h2>Quick links</h2>
+          <a class="desk-entry" href="#library">${icon('book')}Library</a>
+          <a class="desk-entry" href="#custom">${icon('sliders')}Custom practice</a>
+          <button type="button" class="desk-entry" data-act="search">${icon('search')}Search</button>
         </section>
       </div>
     </div>`
@@ -398,7 +425,7 @@ function statistics(view) {
   const tabs = recordTabs('Statistics views', [
     ['statistics', 'Overview', !history], ['statistics/results', 'Test results', history],
   ])
-  const emptyHistory = '<p class="record-empty">Finish a test to see your score and review your answers here.</p>'
+  const emptyHistory = recordEmpty('Finish a test to see your score and review your answers here.', 'custom', 'Create a test')
   if (history) {
     const ongoing = active().slice().reverse()
     recordPage('Statistics', tabs +
@@ -411,7 +438,7 @@ function statistics(view) {
   recordPage('Statistics', tabs +
     recordSection('Performance', recordFigures([
       ['Completed tests',fmt(finished.length)], ['Graded answers',fmt(graded)],
-      ['Answer accuracy',graded ? Math.round(100 * correct / graded) + '%' : '—'],
+      ['Answer accuracy',graded ? Math.round(100 * correct / graded) + '%' : '—', graded ? 100 * correct / graded : null],
     ])) +
     recordSection('Latest result', finished.length ? resultRow(finished[0]) : emptyHistory) +
     recordSection('Question bank', `<p class="record-caption">${fmt(questionTopics.size)} questions across ${fmt(topics.length)} topics.</p>`))
@@ -502,10 +529,15 @@ function browseTests(id, system = '') {
       ['active', 'In progress'],
       ['done', 'Completed'],
     ], testStatus, false) +
-    '</div><div id="catalog"></div>'
-  renderCatalog()
+    '</div><div id="catalog" aria-busy="true"><div class="catalog-loading" role="status" aria-label="Loading topics">' +
+    '<span></span>'.repeat(3) + '</div></div>'
+  const catalog = $('catalog')
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (catalog.isConnected && catalog.getAttribute('aria-busy') === 'true') renderCatalog()
+  }))
 }
 function renderCatalog() {
+  $('catalog').setAttribute('aria-busy', 'false')
   const term = filter.trim().toLowerCase()
   const available = topicsIn(browseSubject, browseSystem).filter(
     (t) =>
@@ -567,7 +599,7 @@ function renderCategories(available, term) {
       const count = group.topics.length
       return '<details class="topic-category" data-category="' + esc(group.title) + '"' +
         (term || previous.has(group.title) ? ' open' : '') +
-        '><summary><strong>' + esc(group.title) + '</strong><span>' +
+        '><summary>' + icon('folder') + '<strong>' + esc(group.title) + '</strong><span>' +
         fmt(count) + (count === 1 ? ' topic' : ' topics') +
         '</span></summary><div class="tests ' + (db.layout === 'list' ? 'list-mode' : '') +
         '">' + group.topics.map(topicCard).join('') + '</div></details>'
@@ -712,7 +744,7 @@ function picker(reset = true) {
           t.refs.length +
           ')</small></label>',
       )
-      .join('') || '<p class="hint">No matching topics.</p>'
+      .join('') || '<p class="hint">No topics match. Try another folder or clear your filters.</p>'
   if (hits.length > pickLimit)
     list.insertAdjacentHTML(
       'beforeend',
@@ -733,9 +765,10 @@ function pickSummary() {
         ).join('')
     content.querySelector('[data-act="clear-topics"]').disabled = !selectedTopics.size
   }
-  $('available').textContent = choosing && !selectedTopics.size ? 'Choose at least one topic.'
+  $('available').textContent = (choosing ? fmt(selectedTopics.size) + (selectedTopics.size === 1 ? ' topic selected' : ' topics selected') : 'All topics') + ' · ' +
+    (choosing && !selectedTopics.size ? '0 questions available. Choose at least one topic.'
     : count ? fmt(count) + (count === 1 ? ' question available' : ' questions available')
-    : 'No questions match these settings.'
+    : 'No questions match these settings.')
   const input = $('num-q')
   input.max = Math.max(1, count)
   input.value = count ? Math.min(customCount, count) : ''
@@ -779,6 +812,7 @@ function practiceBuilder(settings, sessionMode, topicPicker, prefix = '', entire
     ['random','Random order'], ['balanced','Spread evenly across topics'], ['ordered','Topic order'],
   ],settings.order)
   return `<form id="${id('builder')}" class="practice-builder">
+    <div class="build-sections">
     <section class="build-section"><h2>Session mode</h2>${modes(sessionMode, prefix ? 'data-bank-mode' : 'data-mode')}
       <label class="build-control exam-time" id="${id('duration-field')}"${sessionMode === 'exam' ? '' : ' hidden'}>Time limit (minutes)
         <input type="number" id="${id('exam-duration')}" min="1" max="1440" placeholder="Automatic" value="${esc(settings.duration)}"${sessionMode === 'exam' ? '' : ' disabled'}>
@@ -799,15 +833,23 @@ function practiceBuilder(settings, sessionMode, topicPicker, prefix = '', entire
       <div class="build-grid">${order}<label class="build-control">Session name
         <input id="${id('session-name')}" maxlength="100" placeholder="Optional" value="${esc(settings.name)}"></label></div>
       <label class="build-control">Specific question IDs
-        <textarea id="${id('specific-qids')}" rows="2" placeholder="Separate IDs with spaces or commas">${esc(settings.qid)}</textarea></label>
+        <textarea id="${id('specific-qids')}" aria-describedby="${id('qid-status')}" rows="2" placeholder="Separate IDs with spaces or commas">${esc(settings.qid)}</textarea></label>
       <p class="hint" id="${id('qid-status')}" role="status"></p>
     </details>
-    <div class="build-launch">
+    </div>
+    <aside class="build-summary" aria-labelledby="${id('summary-title')}">
+      <div class="build-overview">
+        <h2 id="${id('summary-title')}">Your test</h2>
+        <p class="build-mode-summary"><span class="summary-study">Study mode</span><span class="summary-exam">Exam mode</span></p>
+        <p id="${id('available')}" role="status"></p>
+      </div>
+      <div class="build-launch">
       <div><label class="build-control" for="${id('num-q')}">Number of questions</label>
-        <div class="build-count"><input id="${id('num-q')}" type="number" inputmode="numeric" min="1" step="1" required aria-describedby="${id('available')}">
-          <span class="hint" id="${id('available')}" role="status"></span></div></div>
+        <div class="build-count"><input id="${id('num-q')}" type="number" inputmode="numeric" min="1" step="1" required aria-describedby="${id('available')}" aria-errormessage="${id('count-error')}">
+          <small class="count-error" id="${id('count-error')}" role="status">Enter a whole number from 1 up to the available count.</small></div></div>
       <button type="submit" class="btn primary" id="${id('start-custom')}">${startLabel(true, sessionMode)}</button>
     </div>
+    </aside>
     ${prefix ? '<p class="bank-error" role="alert"></p>' : ''}
   </form>`
 }
@@ -846,15 +888,14 @@ function marksList() {
           <button class="icon-button" data-removeq="${esc(r.t)}" data-n="${esc(r.n)}" aria-label="Remove bookmark for question ${r.n + 1} in ${esc(title)}">${icon('x')}</button></div>`)
     }).join('')
   }
-  const hint = showTopics ? 'Select Save on a topic to revisit it here.' : 'Choose Save question during a session to revisit it here.'
+  const hint = showTopics ? 'Use the bookmark button on a topic to save it here.' : 'Choose Save question during a session to revisit it here.'
   recordPage('Bookmarks', tabs + recordSection(showTopics ? 'Saved topics' : 'Saved questions',
-    rows || `<p class="record-empty">${hint}</p>`))
+    rows || recordEmpty(hint, showTopics ? 'dashboard/all' : 'custom', showTopics ? 'Browse topics' : 'Create a test')))
 }
 function dataPage() {
-  const backup = recordRow('Export a backup', 'Download your sessions, results, notes, bookmarks and settings.',
-    button('Export backup', 'export', '', 'download')) +
-    recordRow('Restore from a file', 'Choose a Casequire backup to restore your study data in this browser.',
-      button('Restore backup', 'restore', '', 'upload')) +
+  const backup = recordRow('Backup file', 'Download your sessions, results, notes, bookmarks and settings, or restore a Casequire backup in this browser.',
+    '<div class="record-actions">' + button('Export backup', 'export', '', 'download') +
+    button('Restore backup', 'restore', '', 'upload') + '</div>') +
     '<input type="file" accept=".json,application/json" id="backup-file" hidden>'
   const feedback = db.feedback.length ? recordSection('Question feedback',
     recordRow('Saved feedback', `${fmt(db.feedback.length)} feedback entries on this device.`,
@@ -1506,9 +1547,16 @@ function summary(a) {
   ).length
   const breakdown = [['Correct',s.right],['Incorrect',s.wrong],['Unanswered',s.blank]]
   if (s.ungraded) breakdown.push(['Ungraded',s.ungraded])
-  const details = `<dl class="record-breakdown">${breakdown.map(([label,value]) =>
-    `<div><dt>${label}</dt><dd>${fmt(value)}</dd></div>`
-  ).join('')}</dl>`
+  let offset = 0
+  const segments = breakdown.map(([label, count]) => {
+    const start = offset
+    offset += count
+    return `<rect class="outcome-${label.toLowerCase()}" x="${start}" y="0" width="${count}" height="1"/>`
+  }).join('')
+  const details = `<svg class="result-bar" aria-hidden="true" viewBox="0 0 ${a.refs.length} 1" preserveAspectRatio="none">${segments}</svg>
+    <dl class="record-breakdown">${breakdown.map(([label,value]) =>
+      `<div><dt><i aria-hidden="true" class="outcome-${label.toLowerCase()}"></i>${label}</dt><dd>${fmt(value)}</dd></div>`
+    ).join('')}</dl>`
   recordPage(a.name,
     `<p class="record-caption">Completed ${esc(new Date(a.finished).toLocaleString())}</p>` +
     recordFigures([['Correct overall',Math.round(100 * s.right / a.refs.length) + '%'],
@@ -1784,7 +1832,6 @@ function render() {
   if (accountBoot) return
   closeDropdown()
   const version = ++routeVersion
-  closeMenu()
   const [tab, id, source, system] = route().split('/')
   const inSession = tab === 'session' || tab === 'review'
   if (!inSession) closeLabs(false)
@@ -1871,6 +1918,7 @@ function action(type) {
     case 'practice-library':
       return practiceLibraryFolder()
     case 'settings':
+      closeMenu(true)
       return settings()
     case 'reader-font':
       return toggleReaderFont($('reader-font-popover')?.hidden)
@@ -2133,6 +2181,8 @@ document.addEventListener('click', (e) => {
     document.body.classList.add('nav-open')
     $('scrim').hidden = false
     $('sidebar').inert = false
+    $('sidebar').setAttribute('role', 'dialog')
+    $('sidebar').setAttribute('aria-modal', 'true')
     $('menu').setAttribute('aria-expanded', 'true')
     $('close-nav').focus()
     $('workspace').inert = true
@@ -2360,6 +2410,16 @@ $('lab-pane').addEventListener('click', (event) => {
 $('lab-search').addEventListener('input', updateLabs)
 compactLabs.addEventListener('change', syncLabLayout)
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Tab' && document.body.classList.contains('nav-open') && !dialog.open) {
+    const links = $('sidebar').querySelectorAll('a[href], button:not(:disabled)')
+    const first = links[0], last = links[links.length - 1]
+    if (e.shiftKey ? document.activeElement === first : document.activeElement === last) {
+      e.preventDefault()
+      const next = e.shiftKey ? last : first
+      next.focus()
+    }
+    return
+  }
   if (!$('lab-pane').hidden && !dialog.open) {
     if (e.key === 'Escape') {
       e.preventDefault()
@@ -2443,6 +2503,7 @@ dialog.addEventListener('close', () => {
   restoreCandidate = null
 })
 window.addEventListener('hashchange', () => {
+  closeMenu(true)
   $('question-notes')?.replaceChildren()
   if (dialog.open) dialog.close()
   resetQuestionView()
@@ -2450,6 +2511,7 @@ window.addEventListener('hashchange', () => {
   if (topics.length || route().split('/')[0] === 'banks') render()
 })
 function tick() {
+  updateSidebarAccount()
   expire()
   const a = currentA()
   if (a) updateReaderClocks(a)
@@ -2467,6 +2529,7 @@ window.addEventListener('pageshow', event => {
 })
 setInterval(tick, 1000)
 async function init() {
+  updateSidebarAccount()
   document
     .querySelectorAll('i[data-icon]')
     .forEach((el) => (el.innerHTML = icon(el.dataset.icon)))

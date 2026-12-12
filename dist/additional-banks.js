@@ -313,9 +313,10 @@ const additionalBanks = (() => {
     }
     function sync() {
       const count = questions ? questionPool().length : 0
-      field('available').textContent = !questions ? 'Loading available questions…'
-        : state.scope === 'selected' && !state.selected.size ? 'Choose at least one topic.'
-        : count ? fmt(count) + (count === 1 ? ' question available' : ' questions available') : 'No questions match these settings.'
+      field('available').textContent = (state.scope === 'selected' ? fmt(state.selected.size) + (state.selected.size === 1 ? ' topic selected' : ' topics selected') : 'All topics') + ' · ' +
+        (!questions ? 'Loading available questions…'
+        : state.scope === 'selected' && !state.selected.size ? '0 questions available. Choose at least one topic.'
+        : count ? fmt(count) + (count === 1 ? ' question available' : ' questions available') : 'No questions match these settings.')
       countField.max = Math.max(count, 1)
       countField.value = count ? Math.min(state.count, count) : ''
       countField.disabled = !count
@@ -437,7 +438,7 @@ const additionalBanks = (() => {
       ['Questions attempted', fmt(answered.size)], ['Answer accuracy', graded ? Math.round(100 * correct / graded) + '%' : '—'],
       ['Completed tests', fmt(completed.length)],
     ])) + previous + history + recordSection('Test results', completed.map(resultRow).join('') ||
-      '<p class="record-empty">Completed practice sessions and exams appear here.</p>'))
+      recordEmpty('Finish a test in this collection to see your results.', path + '/custom', 'Create a test')))
     const legacySlot = content.querySelector('[data-bank-legacy-session]')
     if (legacySlot) read('sessions', bank.id).then(legacy => {
       if (!legacy || !legacySlot.isConnected) return
@@ -453,7 +454,7 @@ const additionalBanks = (() => {
       `<div class="record-actions">${link(questionPath(ref), 'Open question')}
         <button type="button" class="icon-button" data-bank-remove="${ref.n}" aria-label="Remove bookmark for question ${ref.n + 1}">${icon('x')}</button></div>`)).join('')
     collectionPage(bank, 'bookmarks', 'Bookmarks', recordSection('Saved questions · ' + fmt(bookmarked.length), rows ||
-      '<p class="record-empty">Save a question during a session to revisit it here.</p>'))
+      recordEmpty('Save a question during a session to revisit it here.', 'banks/' + bank.id, 'Browse collection')))
     content.querySelectorAll('[data-bank-remove]').forEach(control => {
       control.onclick = () => {
         if (!toggleQ(refKey(bank.id), Number(control.dataset.bankRemove))) bookmarksPage(bank)
